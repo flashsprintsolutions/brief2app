@@ -9,7 +9,7 @@ allowed-tools: Read, Agent, AskUserQuestion, Bash(B2A_DEPS_DIR="${CLAUDE_PLUGIN_
 
 `B2A` = `B2A_DEPS_DIR="${CLAUDE_PLUGIN_DATA}" node "${CLAUDE_PLUGIN_ROOT}/bin/brief2app.mjs"`
 
-1. `B2A init-run --brief <file> [--org-config <ref>] --user-org-config "${user_config.orgConfigPath}"` → `runId`.
+1. `B2A init-run --brief <file> [--org-config <ref>] --user-org-config '${user_config.orgConfigPath}'` → `runId`.
 2. `B2A step <run-id> discovery running`, then follow the **discovery** step in `${CLAUDE_PLUGIN_ROOT}/skills/build/reference/phases.md`.
 3. `B2A gaps normalize <run-id>`, `B2A step <run-id> discovery done`.
 4. Show `B2A gaps list <run-id>` grouped by recommended priority, with source, confidence, skeptic verdict and verification. Persona items are opinions; `unverified`/`assumption` items have no evidence.

@@ -24,7 +24,7 @@ Arguments: `$ARGUMENTS`
 ## Start or resume
 
 - **New run** (`<brief.md>` given):
-  `B2A init-run --brief <file> [--org-config <ref>] --session "${CLAUDE_SESSION_ID}" --user-org-config "${user_config.orgConfigPath}" --user-self-improve "${user_config.selfImprove}" [--headless]`
+  `B2A init-run --brief <file> [--org-config <ref>] --session "${CLAUDE_SESSION_ID}" --user-org-config '${user_config.orgConfigPath}' --user-self-improve '${user_config.selfImprove}' [--headless]`
   Show `conflicts` and `warnings` from the output (locked org keys the brief tried to override). Remember `runId`.
 - **Resume** (`--resume <run-id>`): `B2A resume <run-id> --session "${CLAUDE_SESSION_ID}" [--force-unlock]`. It re-checks artifact hashes, resets steps downstream of edited artifacts, and returns `next`.
 
