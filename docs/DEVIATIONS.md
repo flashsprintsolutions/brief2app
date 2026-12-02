@@ -18,7 +18,8 @@ Each item is a place where the implementation differs from `plan.pdf`, and why. 
 | Managed agents path | "managed settings" | `<managed dir>/.claude/agents` | Mirrors Claude Code's managed layout |
 | Release tagging | `claude plugin tag` creates tag | release-please creates `brief2app--v<ver>`; `claude plugin tag --dry-run` verifies format + manifest agreement | Avoid two tools racing to tag |
 | Stable / canary channels (M6) | two marketplace channels | **Deferred.** Pin a release tag `brief2app--vX.Y.Z` instead | Needs a second branch/marketplace; add when there are users on both |
-| compare-evals input | stored per commit | reads `cases[].score` / `mean_score` from `--json` output; baseline = latest nightly artifact | Aggregate JSON shape not yet confirmed against a real run — adjust `score()` in `bin/brief2app.mjs` if it differs |
+| compare-evals input | stored per commit | reads `cases[].score` / `mean_score` from `--json` output; baseline = committed `evals/baselines/main.json` | Aggregate JSON shape not yet confirmed against a real run — adjust `score()` in `bin/brief2app.mjs` if it differs |
 | Eval cost grader | "cost under a ceiling" | suite-level `--max-cost-usd 25` | No per-case cost grader documented |
 | E2E smoke | auto-approval from fixture | `test/e2e/smoke.sh` approves every pending gate (accepts all undecided gaps) | Same intent; fixture = "approve all" |
 | Node matrix | (unspecified) | 22 / 24 / 26 | Current LTS lines + current |
+| Eval / E2E runs | PRs and nightly in CI | Local only, via the logged-in claude CLI (`npm run evals`, `npm run e2e`) | No Anthropic key stored in GitHub; maintainers run before merging prompt or agent changes and before releases |

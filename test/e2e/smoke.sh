@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly live E2E: run a tiny brief headless; auto-approve each pending gate (fixture approver)
-# and resume, until the run finishes or MAX_ROUNDS is hit. Needs ANTHROPIC_API_KEY and claude on PATH.
+# and resume, until the run finishes or MAX_ROUNDS is hit. Needs a logged-in claude CLI on PATH (run locally: npm run e2e).
 set -euo pipefail
 P=$(cd "$(dirname "$0")/../.." && pwd)
 W=${RUNNER_TEMP:-$(mktemp -d)}/b2a-e2e

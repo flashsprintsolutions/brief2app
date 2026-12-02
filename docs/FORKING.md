@@ -7,9 +7,9 @@ These steps take you from a fork to a working install.
 3. **Owners.** In `.github/CODEOWNERS`, replace `@yog27ray` with your maintainer and security teams.
 4. **Repo settings:**
    - branch protection on `main`: required checks `ci-ok` and `gate` (see [CI.md](CI.md)), plus code-owner review;
-   - labels `self-improvement` and `run-evals`;
+   - label `self-improvement`;
    - "Allow GitHub Actions to create pull requests".
-5. **Secrets.** Add `EVAL_ANTHROPIC_API_KEY`, a key with a spend limit, if you want evals. Without it, the eval jobs fail and everything else still runs.
+5. **Evals.** These run locally with a logged-in `claude` CLI (`npm run evals`), so CI needs no Anthropic key. See [CI.md](CI.md).
 6. **Release.** Merge to `main` with Conventional Commits. release-please opens a release PR, and merging that PR tags `brief2app--v<x.y.z>`.
 7. **Install** from the fork:
    ```sh

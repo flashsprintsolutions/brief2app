@@ -67,6 +67,8 @@ npm run lint
 npm run validate    # agent profiles + example artifacts against schemas
 claude plugin validate --strict .
 claude --plugin-dir .   # try it locally
+npm run evals && npm run evals:compare   # eval suite via your logged-in claude CLI (not run in CI)
+npm run e2e             # headless end-to-end smoke run
 ```
 
 Commits follow Conventional Commits; release-please derives versions from them.

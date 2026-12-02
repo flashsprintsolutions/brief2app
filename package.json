@@ -5,13 +5,20 @@
   "description": "Claude Code plugin: brief -> researched requirements -> approved phased plan -> built, reviewed, released app.",
   "type": "module",
   "license": "Apache-2.0",
-  "engines": { "node": ">=22" },
-  "bin": { "brief2app": "bin/brief2app.mjs" },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "brief2app": "bin/brief2app.mjs"
+  },
   "scripts": {
     "test": "node --test --experimental-test-coverage --test-coverage-include='lib/**' --test-coverage-include='hooks/scripts/**' --test-coverage-lines=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info 'test/**/*.test.mjs'",
     "test:fast": "node --test 'test/**/*.test.mjs'",
     "lint": "eslint .",
-    "validate": "node bin/brief2app.mjs ci validate-profiles && node bin/brief2app.mjs ci validate-examples"
+    "validate": "node bin/brief2app.mjs ci validate-profiles && node bin/brief2app.mjs ci validate-examples",
+    "evals": "claude plugin eval . --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --max-cost-usd 25 --trust-plugin --no-publish --allow-tools Bash Write Edit WebFetch --json evals/results/latest.json",
+    "evals:compare": "node bin/brief2app.mjs ci compare-evals --results evals/results/latest.json --baseline evals/baselines/main.json",
+    "e2e": "test/e2e/smoke.sh"
   },
   "dependencies": {
     "ajv": "8.20.0",

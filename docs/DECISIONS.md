@@ -10,7 +10,7 @@ The spec asked these before deciding. Each one was set to the spec's assumed val
 | 2 | Upstream GitHub owner | **flashsprintsolutions** (from the git remote) | `plugin.json` `repository`/`homepage`, README install line |
 | 3 | Default `selfImprove` | **on**, and G5 human review is always required | `defaults/org-config.default.yaml`, `plugin.json` userConfig default |
 | 4 | Commit `.brief2app/runs/`? | **No**. Gitignored and kept local, because runs hold transcripts-derived cost data and drafts. Approved artifacts that matter (plan, ADRs, `project-config.yaml`) are copied into the project | `lib/state.mjs` `createRun` gitignore entries |
-| 5 | Eval model / budget | **claude-sonnet-5-5**, with a **claude-haiku-5-5** judge. **$25 cap per suite run**. Nightly plus on-demand PR runs comes to roughly ≤ $800/month worst case | `EVAL_MODEL`, `EVAL_MAX_COST_USD` in workflows |
+| 5 | Eval model / budget | **claude-sonnet-5-5**, with a **claude-haiku-5-5** judge. **$25 cap per suite run**. Evals run locally through the claude CLI (`npm run evals`), not in CI, so no API key is stored in GitHub | `evals` script in `package.json` |
 | 6 | Non-GitHub forges | **GitHub only** in v1. GitLab/Bitbucket are deferred | `lib/gh-auth.mjs`, `lib/improve.mjs` |
 
 ## ADRs
