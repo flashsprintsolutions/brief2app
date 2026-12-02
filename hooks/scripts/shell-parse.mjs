@@ -4,6 +4,10 @@
 /** Marker token standing in for the (unknown) output of a command substitution. */
 export const SUBST = '$()';
 
+/** Prefix on a word whose redirection-like start (`'<X'`, `\\>f`) was quoted: a literal, not an operator. */
+export const LITERAL = '\u0001';
+const OP_PREFIX = /^(?:\d*|&)(?:>>|>\||>|<>|<<<|<<-?|<)&?/;
+
 /**
  * Split a command line into segments (on ; && || | & newlines, and subshell markers).
  * Command substitutions ($(...) and `...`, also inside double quotes) become their own
@@ -16,11 +20,17 @@ export function segments(command) {
   const heredocs = []; // pending heredocs on the current line
   let cur = [];
   let tok = '';
+  let mask = ''; // per-char: '1' if the char came from quotes or an escape
   let quote = null;
   let hasTok = false;
+  const add = (str, quoted) => { tok += str; mask += (quoted ? '1' : '0').repeat(str.length); hasTok = true; };
   const pushTok = () => {
-    if (hasTok) cur.push(tok);
+    if (hasTok) {
+      const op = tok.match(OP_PREFIX);
+      cur.push(op && mask.slice(0, op[0].length).includes('1') ? LITERAL + tok : tok);
+    }
     tok = '';
+    mask = '';
     hasTok = false;
   };
   const pushSeg = () => {
@@ -29,17 +39,17 @@ export function segments(command) {
     cur = [];
   };
   const open = (close) => {
-    frames.push({ cur, tok, quote, close, depth: 0 });
+    frames.push({ cur, tok, mask, quote, close, depth: 0 });
     cur = [];
     tok = '';
+    mask = '';
     hasTok = false;
     quote = null;
   };
   const closeFrame = () => {
     pushSeg();
-    ({ cur, tok, quote } = frames.pop());
-    tok += SUBST;
-    hasTok = true;
+    ({ cur, tok, mask, quote } = frames.pop());
+    add(SUBST, false);
   };
   const readHeredocs = (i) => {
     for (const h of heredocs) {
@@ -65,21 +75,21 @@ export function segments(command) {
     const c = command[i];
     if (quote === "'") {
       if (c === quote) quote = null;
-      else { tok += c; hasTok = true; }
+      else add(c, true);
       continue;
     }
     if (quote === '"') {
       if (c === quote) quote = null;
       else if (c === '\\' && command[i + 1] === '\n') i++; // line continuation
-      else if (c === '\\' && i + 1 < command.length) { tok += command[++i]; hasTok = true; }
+      else if (c === '\\' && i + 1 < command.length) add(command[++i], true);
       else if (c === '$' && command[i + 1] === '(') { i++; open(')'); }
       else if (c === '`') open('`');
-      else { tok += c; hasTok = true; }
+      else add(c, true);
       continue;
     }
     if (c === "'" || c === '"') { quote = c; hasTok = true; continue; }
     if (c === '\\' && command[i + 1] === '\n') { i++; continue; } // line continuation: joins the word
-    if (c === '\\' && i + 1 < command.length) { tok += command[++i]; hasTok = true; continue; }
+    if (c === '\\' && i + 1 < command.length) { add(command[++i], true); continue; }
     if (c === '$' && command[i + 1] === '(') { i++; open(')'); continue; }
     if (c === '`') {
       if (frames.at(-1)?.close === '`') closeFrame();
@@ -95,7 +105,7 @@ export function segments(command) {
     }
     if (c === '{' || c === '}') { pushSeg(); continue; }
     if (c === '<' && command[i + 1] === '<') {
-      if (command[i + 2] === '<') { pushTok(); tok = '<<<'; hasTok = true; i += 2; continue; }
+      if (command[i + 2] === '<') { pushTok(); add('<<<', false); i += 2; continue; }
       const m = command.slice(i + 2).match(/^(-?)[ \t]*([^\s;&|<>()]+)/);
       if (!m) throw new Error('heredoc without a delimiter');
       const quoted = /['"\\]/.test(m[2]);
@@ -107,18 +117,17 @@ export function segments(command) {
     }
     // operators split a word: `echo hi>f` -> echo, hi, >f ; an all-digit word is an fd prefix (2>f)
     if ((c === '>' || c === '<') && hasTok && !/^\d+$/.test(tok) && !tok.endsWith('>') && !tok.endsWith('<') && tok !== '&') pushTok();
-    if (c === '|' && tok.endsWith('>')) { tok += c; continue; } // >| clobber
+    if (c === '|' && tok.endsWith('>')) { add(c, false); continue; } // >| clobber
     if (c === ';' || c === '\n' || c === '|' || c === '&') {
       // keep redirections like 2>&1 / &> intact as tokens
-      if (c === '&' && tok.endsWith('>')) { tok += c; hasTok = true; continue; }
-      if (c === '&' && command[i + 1] === '>') { pushTok(); tok = c; hasTok = true; continue; }
+      if (c === '&' && tok.endsWith('>')) { add(c, false); continue; }
+      if (c === '&' && command[i + 1] === '>') { pushTok(); add(c, false); continue; }
       if (c === '\n' && heredocs.length) i = readHeredocs(i);
       pushSeg();
       continue;
     }
     if (/\s/.test(c)) { pushTok(); continue; }
-    tok += c;
-    hasTok = true;
+    add(c, false);
   }
   if (quote) throw new Error('unbalanced quotes in command');
   if (frames.length) throw new Error('unbalanced command substitution in command');
@@ -180,6 +189,7 @@ export function splitRedirs(seg) {
   const words = [];
   const targets = [];
   for (let i = 0; i < seg.length; i++) {
+    if (seg[i].startsWith(LITERAL)) { words.push(seg[i].slice(LITERAL.length)); continue; }
     const m = seg[i].match(REDIR);
     if (!m) { words.push(seg[i]); continue; }
     if (m[1].startsWith('<<') && m[1] !== '<<<') continue; // heredoc marker

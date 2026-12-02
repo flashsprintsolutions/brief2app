@@ -331,7 +331,7 @@ commands.gate = async ([runId, gate, ...rest]) => {
   const approved = ap.isApproved(dir, gate, { phase: values.phase, phases: phaseIds(dir) });
   const result = { ready: true, gate, phase: values.phase, artifact: path.join(dir, artifact), sha256, alreadyApproved: approved };
   if (!approved) {
-    st.heartbeat(dir, { session: callerSession(values.session) }); // a stale owner may not change gate state
+    st.heartbeat(dir, { session: callerSession(values.session), requireSession: true }); // a stale or anonymous caller may not change gate state of a locked run
     const instructions = `Review ${artifact}${gate === 'G2' ? ' (and artifacts/plan.md)' : ''}, then run: node ${path.join(PLUGIN_ROOT, 'bin', 'brief2app.mjs')} approve ${runId} --gate ${gate}${values.phase ? ` --phase ${values.phase}` : ''} [--decision approve|approve_with_changes|reject] [--comment "..."]; then resume with /brief2app:build --resume ${runId}`;
     const pending = assertValid('pending-gate.schema.json', { runId, gate, artifact, sha256, ...(values.phase ? { phase: values.phase } : {}), createdAt: new Date().toISOString(), instructions });
     writeJson(path.join(dir, 'pending-gate.json'), pending);

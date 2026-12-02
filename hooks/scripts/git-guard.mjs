@@ -12,6 +12,8 @@ export const GIT_ALLOWED = new Set([
   'clone', 'fetch', 'checkout', 'switch', 'branch', 'add', 'commit', 'diff', 'log', 'status', 'merge', 'rebase', 'worktree',
   // read-only additions, see docs/DEVIATIONS.md
   'show', 'rev-parse', 'ls-files',
+  // local history repair for the integrator's rollback steps; pushes stay restricted
+  'revert', 'reset',
 ]);
 const GIT_GLOBAL_OPTS_WITH_ARG = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
 const PUSH_FORBIDDEN_FLAGS = /^(-f|--force|--force-with-lease.*|--force-if-includes|--mirror|--all|--tags|--delete|-d|--prune|-o|--push-option.*|--follow-tags|--repo.*|--receive-pack.*|--exec.*)$/;
@@ -101,8 +103,19 @@ export function checkCommand(command, ctx) {
     if (!seg.length) continue;
     if (/[$`]/.test(seg[0])) return `command name "${seg[0]}" comes from a substitution and cannot be checked`;
     const cmd = path.basename(seg[0]);
-    if (SHELL_WRAPPERS.has(cmd) && seg.slice(1).some((a) => /(^|[\s;&|(`])(git|gh)(\s|$)/.test(a) || a === 'git' || a === 'gh')) {
-      return `running git/gh through "${cmd}" is not allowed during a brief2app run`;
+    if (SHELL_WRAPPERS.has(cmd)) {
+      // Normalization only adds refusals: strip quotes/escapes so g\it or "gi"t still reads as git.
+      const args = seg.slice(1);
+      if (args.some((a) => /(^|[\s;&|(`])(git|gh)(\s|$)/.test(a.replace(/[\\'"]/g, '')))) {
+        return `running git/gh through "${cmd}" is not allowed during a brief2app run`;
+      }
+      // sh -c '<cmd>' / eval <cmd>: the inner command gets the same checks.
+      const ci = args.findIndex((a) => /^-\w*c\w*$/.test(a));
+      const inner = cmd === 'eval' ? args.join(' ') : ci >= 0 ? args[ci + 1] : null;
+      if (inner && (ctx.depth || 0) < 3) {
+        const r = checkCommand(inner, { ...ctx, depth: (ctx.depth || 0) + 1 });
+        if (r) return r;
+      }
     }
     if (cmd === 'hub') return 'hub is not allowed during a brief2app run; use gh';
     if (cmd === 'curl' && seg.some((a) => /api\.github\.com/.test(a))) return 'direct GitHub API calls with curl are not allowed; use the allowed gh commands';

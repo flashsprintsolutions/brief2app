@@ -11,7 +11,7 @@ import { writeJson } from '../lib/fsutil.mjs';
 import { decide as policy } from '../hooks/scripts/policy-guard.mjs';
 import { checkCommand, decide as gitDecide } from '../hooks/scripts/git-guard.mjs';
 import { decide as artifactDecide } from '../hooks/scripts/artifact-check.mjs';
-import { segments, stripPrefix, redirections } from '../hooks/scripts/shell-parse.mjs';
+import { segments, stripPrefix, redirections, LITERAL } from '../hooks/scripts/shell-parse.mjs';
 import { isMain } from '../hooks/scripts/_hook.mjs';
 
 const denied = (r) => JSON.parse(r.stdout || '{}').hookSpecificOutput?.permissionDecision === 'deny';
@@ -200,4 +200,17 @@ test('R8/R9 policy-guard: abbreviated long options and uniq - operand are caught
   for (const ok of ['sort --check a', 'sort --key=1 --reverse a', 'sort --numeric-sort a', 'uniq -', 'uniq -c a', 'rg --pre-glob "*.gz" foo']) {
     assert.ok(!denied(B(ok)), ok);
   }
+});
+
+test('round 3: integrator rollbacks allowed; wrappers checked recursively; quoted redirection-like words stay literal', () => {
+  const ctx = { cwd: '/w', projectRepo: 'acme/app', improveRepos: new Set(), exec: () => 'https://github.com/acme/app.git' };
+  assert.equal(checkCommand('git reset --hard abc123', ctx), null);
+  assert.equal(checkCommand('git revert -m 1 --no-edit HEAD', ctx), null);
+  assert.match(checkCommand("bash -c 'g\\it push origin main'", ctx), /git\/gh through "bash"|protected branch/);
+  assert.match(checkCommand("sh -c 'echo ok; gi\"\"t push origin main'", ctx), /git\/gh through "sh"|protected branch/);
+  assert.match(checkCommand("env -u '<X' git push origin main", ctx), /protected branch|unsupported launcher/);
+  assert.deepEqual(segments("grep '<div' a.html")[0].slice(1).map((w) => w.replace(LITERAL, '')), ['<div', 'a.html']);
+  assert.deepEqual(redirections(segments("grep '<div' a.html >out.txt")[0]), ['out.txt']);
+  assert.deepEqual(redirections(segments("echo x >'src/a.ts'")[0]), ['src/a.ts']);
+  assert.deepEqual(redirections(segments("echo x '>src/a.ts'")[0]), []);
 });
