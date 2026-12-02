@@ -36,7 +36,7 @@ CI never calls the model, so this repo needs no Anthropic key. Generated project
 
 | Command | What it does |
 |---|---|
-| `npm run evals` | `claude plugin eval .` on all cases. It pins `claude-sonnet-5-5` for the cases and a `claude-haiku-5-5` judge, so a model rollout is not mistaken for a regression. It aborts at $25 and writes `evals/results/latest.json` (gitignored) |
+| `npm run evals` | `claude plugin eval .` on all cases. It pins `claude-sonnet-5-5` for the cases and a `claude-haiku-5-5` judge, so a model rollout is not mistaken for a regression. It writes `evals/results/latest.json` (gitignored) and has no cost cap |
 | `npm run evals:compare` | Compares `latest.json` with the committed baseline `evals/baselines/main.json`. It fails if any case drops by more than 0.05 |
 | `npm run e2e` | `test/e2e/smoke.sh`: runs a tiny brief headless, auto-approves each gate, then runs the generated app's own tests |
 

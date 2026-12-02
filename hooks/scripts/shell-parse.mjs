@@ -116,11 +116,13 @@ export function segments(command) {
       continue;
     }
     // operators split a word: `echo hi>f` -> echo, hi, >f ; an unquoted all-digit word is an fd prefix (2>f), a quoted one ("2">f) is an argument
-    if ((c === '>' || c === '<') && hasTok && !(/^\d+$/.test(tok) && !mask.includes('1')) && !tok.endsWith('>') && !tok.endsWith('<') && tok !== '&') pushTok();
-    if (c === '|' && tok.endsWith('>')) { add(c, false); continue; } // >| clobber
+    // only an unquoted trailing operator char can join with the next one ('>'>f is an argument then a redirection)
+    const endsOp = (ch) => tok.endsWith(ch) && mask.endsWith('0');
+    if ((c === '>' || c === '<') && hasTok && !(/^\d+$/.test(tok) && !mask.includes('1')) && !endsOp('>') && !endsOp('<') && !(tok === '&' && mask === '0')) pushTok();
+    if (c === '|' && endsOp('>')) { add(c, false); continue; } // >| clobber
     if (c === ';' || c === '\n' || c === '|' || c === '&') {
       // keep redirections like 2>&1 / &> intact as tokens
-      if (c === '&' && tok.endsWith('>')) { add(c, false); continue; }
+      if (c === '&' && endsOp('>')) { add(c, false); continue; }
       if (c === '&' && command[i + 1] === '>') { pushTok(); add(c, false); continue; }
       if (c === '\n' && heredocs.length) i = readHeredocs(i);
       pushSeg();

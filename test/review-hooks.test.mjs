@@ -222,3 +222,13 @@ test('round 4: a quoted fd digit is an argument, the redirection after it stays 
   assert.deepEqual(redirections(segments('cmd 2>err.log')[0]), ['err.log']);
   assert.deepEqual(redirections(segments('cmd 2>&1')[0]), []);
 });
+
+test('round 5: a quoted operator char never joins an unquoted one after it', () => {
+  assert.deepEqual(redirections(segments("echo '2>'>src/app.js")[0]), ['src/app.js']);
+  assert.deepEqual(redirections(segments("echo x'>'>f")[0]), ['f']);
+  assert.deepEqual(redirections(segments("echo '&'>f")[0]), ['f']);
+  assert.deepEqual(redirections(segments("echo '2>src/app.js'")[0]), []);
+  assert.equal(segments("echo '>'|rm x").length, 2, 'quoted > before a pipe is not a >| clobber');
+  assert.deepEqual(redirections(segments('echo a>|f')[0]), ['f']);
+  assert.deepEqual(redirections(segments('ls &>f')[0]), ['f']);
+});
