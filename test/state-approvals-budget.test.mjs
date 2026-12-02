@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { tmpProject, readFix } from './helpers.mjs';
 import * as st from '../lib/state.mjs';
 import * as ap from '../lib/approvals.mjs';
@@ -113,6 +115,19 @@ test('withProjectLock: exclusive, stale lock taken over, released after', (t) =>
   assert.equal(st.withProjectLock(root, () => 1, { now: Date.now() + st.INIT_LOCK_STALE_MS + 1000 }), 1);
   assert.throws(() => st.withProjectLock(root, () => { throw new Error('boom'); }), /boom/);
   assert.equal(fs.existsSync(lock), false);
+  // R19: a live owner on this host keeps the lock however old; a dead one is taken over; other hosts go by age
+  const later = Date.now() + st.INIT_LOCK_STALE_MS + 1000;
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname() }));
+  assert.throws(() => st.withProjectLock(root, () => 1, { now: later }), /Another init-run/);
+  fs.writeFileSync(lock, JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, host: os.hostname() }));
+  assert.equal(st.withProjectLock(root, () => 1), 1);
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: 'elsewhere' }));
+  assert.throws(() => st.withProjectLock(root, () => 1), /Another init-run/);
+  assert.equal(st.withProjectLock(root, () => 1, { now: later }), 1);
+  // cleanup never removes a lock another init took over
+  st.withProjectLock(root, () => fs.writeFileSync(lock, 'taken over'));
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'taken over');
+  fs.rmSync(lock);
   assert.equal(st.createRun(root, { runId: '20261202-100001-abcdef', activate: false }).runId, '20261202-100001-abcdef');
   assert.equal(st.getActiveRun(root), '20261202-100000-abcdef');
 });
@@ -160,13 +175,21 @@ test('approvals: hash match, invalidation of downstream approvals, append-only',
   fs.writeFileSync(path.join(dir, 'artifacts/phase-P1/phase-report.md'), '# P1 edited');
   assert.equal(ap.isApproved(dir, 'G4', { phases: ['P1'] }), false);
 
+  // R13: requirements change, G1 and G2 re-approved on an unchanged plan: the old G3 stays invalid
+  fs.writeFileSync(path.join(dir, 'artifacts/phase-P1/phase-report.md'), '# P1');
+  assert.equal(ap.isApproved(dir, 'G3', { phase: 'P1' }), true);
+  writeJson(path.join(dir, 'artifacts/requirements.json'), { ...req, version: 3 });
+  ap.recordDecision(dir, { gate: 'G1', decision: 'approve', approver: 'a' });
+  ap.recordDecision(dir, { gate: 'G2', decision: 'approve', approver: 'a' });
+  assert.match(ap.explain(dir, 'G3', { phase: 'P1' }).reason, /upstream artifacts\/requirements\.json changed since G3/);
+
   // reject wins as latest decision
   ap.recordDecision(dir, { gate: 'G1', decision: 'reject', comments: 'no', approver: 'a' });
   assert.match(ap.explain(dir, 'G1').reason, /rejected: no/);
 
   // append-only: earlier lines are never rewritten
   const lines = fs.readFileSync(ap.approvalsPath(dir), 'utf8').split('\n').filter(Boolean);
-  assert.equal(lines.length, 8);
+  assert.equal(lines.length, 10);
   assert.equal(JSON.parse(lines[0]).gate, 'G1');
   assert.throws(() => ap.recordDecision(dir, { gate: 'G1', decision: 'maybe', approver: 'a' }), /Invalid approval/);
 });

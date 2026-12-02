@@ -91,6 +91,19 @@ test('https ref: sends auth header from env; revalidates with ETag after TTL (30
   assert.equal(eff.config.org, 'acme');
 });
 
+test('R18 cache is partitioned by auth identity (https header and github token)', async (t) => {
+  const dir = tmpProject(t);
+  const url = 'https://cfg.example.com/org.yaml';
+  const f = fakeFetch(() => ({ body: ORG }));
+  for (const auth of ['Bearer a', 'Bearer b', undefined, 'Bearer a']) {
+    await resolveConfig({ projectRoot: dir, flag: url, fetchImpl: f, env: { ...process.env, BRIEF2APP_ORG_CONFIG_AUTH: auth }, creds: noCreds });
+  }
+  assert.equal(f.calls.length, 3, 'a, b and anonymous each fetch once; a again is a cache hit');
+  const g = fakeFetch(() => ({ body: ORG }));
+  for (const token of ['t1', 't2', 't1']) await resolveConfig({ projectRoot: dir, flag: 'github:acme/cfg/org.yaml@v1', fetchImpl: g, creds: () => ({ token }) });
+  assert.equal(g.calls.length, 2);
+});
+
 test('fetch failure uses last good cached copy with a warning', async (t) => {
   const dir = tmpProject(t);
   const url = 'https://cfg.example.com/org.yaml';

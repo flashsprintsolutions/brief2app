@@ -331,6 +331,7 @@ commands.gate = async ([runId, gate, ...rest]) => {
   const approved = ap.isApproved(dir, gate, { phase: values.phase, phases: phaseIds(dir) });
   const result = { ready: true, gate, phase: values.phase, artifact: path.join(dir, artifact), sha256, alreadyApproved: approved };
   if (!approved) {
+    st.heartbeat(dir, { session: callerSession(values.session) }); // a stale owner may not change gate state
     const instructions = `Review ${artifact}${gate === 'G2' ? ' (and artifacts/plan.md)' : ''}, then run: node ${path.join(PLUGIN_ROOT, 'bin', 'brief2app.mjs')} approve ${runId} --gate ${gate}${values.phase ? ` --phase ${values.phase}` : ''} [--decision approve|approve_with_changes|reject] [--comment "..."]; then resume with /brief2app:build --resume ${runId}`;
     const pending = assertValid('pending-gate.schema.json', { runId, gate, artifact, sha256, ...(values.phase ? { phase: values.phase } : {}), createdAt: new Date().toISOString(), instructions });
     writeJson(path.join(dir, 'pending-gate.json'), pending);
@@ -460,7 +461,13 @@ commands.finish = async ([runId, ...rest]) => {
   const { values } = parseArgs({ args: rest, options: { session: { type: 'string' } } });
   const session = callerSession(values.session);
   st.heartbeat(dir, { session }); // a stale owner may not finish a run another session took over
-  if (state.status !== 'rejected' && st.nextStep(state, order(dir)) === null) { state.status = 'done'; state.stage = 'done'; }
+  // Completion uses the full order (the dispatch order hides phase steps once G2 is invalid) and live approvals.
+  const full = order(dir, { full: true });
+  const gatesValid = full.filter((s) => s.startsWith('gate:')).every((s) => {
+    const [, gate, phase] = s.split(':');
+    return ap.isApproved(dir, gate, { phase, phases: phaseIds(dir) });
+  });
+  if (state.status !== 'rejected' && st.nextStep(state, full) === null && gatesValid) { state.status = 'done'; state.stage = 'done'; }
   const t = budget.totals(dir);
   const decisions = ap.listDecisions(dir);
   const rework = Object.entries(state.steps).filter(([, v]) => (v.attempts || 0) > 1);
@@ -579,7 +586,7 @@ commands.improve = async ([action, ...rest]) => {
     if (changed > 300) throw new Error(`proposal ${p.slug} changes ${changed} lines; the limit is 300 per PR`);
     const body = improve.prBody(p, prep.checks);
     const pre = precheck({ diff: prep.diff, prTitle: p.title, prBody: body, config: eff?.config });
-    const record = { slug: p.slug, target: target.repo, fork: pf.push ? null : pf.fork, branch: prep.branch, workdir: prep.dir, title: p.title, body, checks: prep.checks, precheck: pre, changedLines: changed, diffSha256: improve.digest(prep.diff) };
+    const record = { slug: p.slug, target: target.repo, fork: pf.push ? null : pf.fork, branch: prep.branch, base: prep.base, workdir: prep.dir, title: p.title, body, checks: prep.checks, precheck: pre, changedLines: changed, diffSha256: improve.digest(prep.diff) };
     writeJson(artifactPath(dir, `improve-${p.slug}.json`), record);
     atomicWrite(artifactPath(dir, `improve-${p.slug}.diff`), prep.diff);
     out({ ...record, diffFile: artifactPath(dir, `improve-${p.slug}.diff`), warnings: target.warnings });
@@ -595,7 +602,7 @@ commands.improve = async ([action, ...rest]) => {
     // G5 binds to the exact prepared diff: its sha256 is recorded in the G5 decision data.
     const approvedSha = g5.record.data?.diffs?.[rec.slug];
     if (!approvedSha) throw new Error(`G5 approval does not name the reviewed diff of ${rec.slug}; record G5 with --data '{"diffs":{"${rec.slug}":"<diffSha256 from improve prepare>"}}'`);
-    const current = improve.currentDiff(rec.workdir, rec.commit);
+    const current = improve.currentDiff(rec.workdir, rec.base, rec.commit);
     if (findSecrets(current).length) throw new Error('secrets detected in the working copy; PR creation is blocked');
     if (improve.digest(current) !== approvedSha) throw new Error('the change differs from what was approved at G5; re-run improve prepare and review again');
     const url = improve.openPr({ dir: rec.workdir, branch: rec.branch, target: rec.target, fork: rec.fork, title: rec.title, body: rec.body, creds: detectCredentials(), state: rec, save: (s) => writeJson(recFile, s) });

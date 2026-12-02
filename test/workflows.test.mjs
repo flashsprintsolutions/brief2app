@@ -62,3 +62,14 @@ test('eval no-code graders: one exact tool per tool_used grader, plus a created-
     for (const t of ['write', 'edit', 'multiedit', 'files']) assert.ok(files.includes(`no-code-before-g2-${t}.md`), `${c} has no-code-before-g2-${t}`);
   }
 });
+
+test('eval graders: files check excludes only plugin/settings paths; rubrics grade the trace', () => {
+  const evals = path.join(ROOT, 'evals');
+  for (const c of fs.readdirSync(evals).filter((d) => fs.existsSync(path.join(evals, d, 'graders')))) {
+    const g = path.join(evals, c, 'graders');
+    const re = new RegExp(fs.readFileSync(path.join(g, 'no-code-before-g2-files.md'), 'utf8').match(/^pattern: '(.*)'$/m)[1], 'm');
+    for (const ok of ['.brief2app/runs/x/plan.md', '.git/HEAD', '.claude/settings.local.json', 'brief.md']) assert.ok(!re.test(ok), `${c}: ${ok} allowed`);
+    for (const bad of ['.claude/server.js', '.claude/settings.json.js', 'src/index.ts']) assert.ok(re.test(bad), `${c}: ${bad} flagged`);
+    assert.match(fs.readFileSync(path.join(g, 'rubric.md'), 'utf8'), /^focus: trace$/m, `${c}: rubric sees the trace`);
+  }
+});

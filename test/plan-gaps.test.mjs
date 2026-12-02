@@ -76,6 +76,12 @@ test('gaps normalize: dedupe, never must, unverified labels, cap', () => {
   assert.equal(normalize(r, { maxItems: 25 }).items.at(-1).id, 'GAP-005');
 });
 
+test('R14 gaps normalize keeps combining marks in title keys', () => {
+  const r = readFix('gap-report.json');
+  r.items = [{ ...r.items[0], id: 'GAP-101', title: 'Re\u0301sume\u0301 import' }, { ...r.items[0], id: 'GAP-102', title: 'Re sume  import' }];
+  assert.equal(normalize(r).items.length, 2);
+});
+
 test('gaps decisions: rejected removes requirements; musts need acceptance', () => {
   const rep = readFix('gap-report.json');
   const req = readFix('requirements.json');

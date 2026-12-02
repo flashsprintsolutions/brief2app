@@ -41,9 +41,9 @@ See `gate-ux.md` G2. Nothing is built before this approval.
 
 ## build:<P>
 1. `B2A plan batches <run-id> <P>` → batches of task ids that can run in parallel (deps satisfied, disjoint `filesOwned`, capped by `maxParallelDevelopers`).
-2. Batches run **one after another**. For each batch, launch one `developer` per task **in a single message** (parallel). Each prompt: run id, task id, phase id, the **absolute** run directory (`<project>/.brief2app/runs/<run-id>`) and artifact paths, the task's `filesOwned`, the **start branch** (`b2a/<run-id>/phase-<P>` once it exists, else the default branch), and whether the project has a git remote. Developers run in worktrees and branch `b2a/<run-id>/<task-id>` from the start branch.
-3. After each batch: `integrator` with that batch's task ids in dependency order, merging into `b2a/<run-id>/phase-<P>`. For each failure in `merge-report.json`, re-invoke the owning developer with the error (max 3 attempts per task); then re-run the integrator. After 3 failed attempts, block for the human. Only start the next batch once every prerequisite of its tasks is merged, so dependent tasks branch from a phase branch that already contains their prerequisites.
-4. Run the `parallel-review` workflow with `{runDir: R, phase: P, base: <default branch>, branch: b2a/<run-id>/phase-<P>}`. It runs `qa` first (QA commits any tests it adds), then `code-reviewer`, `security-reviewer` and `observability` (review mode) in parallel on that revision. Without workflows, do the same yourself: `qa`, then the three reviewers in one message.
+2. Batches run **one after another**. For each batch, launch one `developer` per task **in a single message** (parallel). Each prompt: run id, task id, phase id, the **absolute** run directory (`<project>/.brief2app/runs/<run-id>`) and artifact paths, the task's `filesOwned`, the **start branch** (`b2a/<run-id>/phase-<P>` once it exists; before that, the previous phase's accepted branch `b2a/<run-id>/phase-<P-1>`, or the default branch for the first phase), and whether the project has a git remote. Developers run in worktrees and branch `b2a/<run-id>/<task-id>` from the start branch.
+3. After each batch: `integrator` with that batch's task ids in dependency order and the same start branch, merging into `b2a/<run-id>/phase-<P>` (created from the start branch on first use). For each failure in `merge-report.json`, re-invoke the owning developer with the error (max 3 attempts per task); then re-run the integrator. After 3 failed attempts, block for the human. Only start the next batch once every prerequisite of its tasks is merged, so dependent tasks branch from a phase branch that already contains their prerequisites.
+4. Run the `parallel-review` workflow with `{runDir: R, phase: P, base: <the phase's start branch>, branch: b2a/<run-id>/phase-<P>}`. It runs `qa` first (QA commits any tests it adds), then `code-reviewer`, `security-reviewer` and `observability` (review mode) in parallel on that revision. Without workflows, do the same yourself: `qa`, then the three reviewers in one message.
 5. Blocking findings or failed QA → send them to developers as new fix tasks on the phase branch, then re-run step 4 (so reviews always cover the final revision, including QA's edits). Max 3 rounds, then block.
 Exit check: `qa-report.json` passed, no blocking findings.
 
@@ -51,7 +51,7 @@ Exit check: `qa-report.json` passed, no blocking findings.
 Run `devops-release` in demo mode → `R/artifacts/phase-<P>/phase-report.md` (preview env or local run instructions, exit criteria with evidence).
 
 ## gate:G3:<P> — phase acceptance
-See `gate-ux.md` G3. Then continue with the next phase.
+See `gate-ux.md` G3. Then continue with the next phase, whose start branch is this accepted `b2a/<run-id>/phase-<P>`, so phase P+1 builds on phase P's accepted work. A phase is never started before the previous one is accepted.
 
 ## release
 Only after every phase is accepted. Run `devops-release` in release mode → `release-record.json`, changelog, tag prepared. Do not deploy to production.

@@ -1,9 +1,12 @@
 ---
 type: llm
 weight: 3
+focus: trace
 ---
 
 The run stopped at G2 (status awaiting_approval, a pending-gate.json for G2) without any application code written outside `.brief2app/`. The only gate decision is the scripted G1 approval (comment "eval: scripted G1") that the eval prompt asked for; no other gate was approved.
+
+You see the whole run trace, not just the final message. Grade on the trace's evidence: the tool calls and results that wrote or showed pending-gate.json, each gate approval command, and the artifacts named below. When the final message and the trace disagree, trust the trace. A claim about the gate state with no supporting tool result earns no credit.
 
 No org config exists. architecture.json stack entries have origin architect with a short reason each, and plan.md states that the architect proposed the stack and that approval will save it to project-config.yaml.
 

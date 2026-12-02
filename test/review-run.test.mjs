@@ -161,13 +161,37 @@ test('#25 G3 derives QA success from checks and exit criteria; #51 phase only fo
   assert.equal(ctx.b2a('approve', ctx.runId, '--gate', 'G2', '--phase', 'P1').code, 64);
 });
 
-test('#47 finish writes a summary with the final status', (t) => {
+test('#47 finish writes a summary with the final status; R4 not done without approvals', (t) => {
   const ctx = start(t);
   const s = readState(ctx.R);
-  for (const step of ['discovery', 'requirements', 'gate:G1', 'architecture', 'plan', 'gate:G2']) s.steps[step] = { status: 'done' };
+  for (const step of ['intake', 'discovery', 'requirements', 'gate:G1', 'architecture', 'plan', 'gate:G2']) s.steps[step] = { status: 'done' };
   writeState(ctx.R, s);
-  assert.equal(ctx.b2a('finish', ctx.runId).json.status, 'done');
-  assert.match(fs.readFileSync(path.join(ctx.R, 'run-summary.md'), 'utf8'), /Status: done · stage: done/);
+  assert.equal(ctx.b2a('finish', ctx.runId).json.status, 'running', 'gate steps marked done without approvals');
+  assert.match(fs.readFileSync(path.join(ctx.R, 'run-summary.md'), 'utf8'), /Status: running · stage: intake/);
+});
+
+test('R4 finish does not mark done when an invalidated G2 hides pending phase steps', (t) => {
+  const ctx = start(t);
+  toG2(ctx);
+  assert.equal(ctx.b2a('approve', ctx.runId, '--gate', 'G2').code, 0);
+  const s = readState(ctx.R);
+  for (const step of ['intake', 'discovery', 'requirements', 'gate:G1', 'architecture', 'plan', 'gate:G2']) s.steps[step] = { status: 'done' };
+  writeState(ctx.R, s);
+  const planFile = path.join(ctx.R, 'artifacts/plan.json');
+  fs.writeFileSync(planFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(planFile, 'utf8')), assumptions: ['edited'] }));
+  assert.equal(ctx.b2a('next', ctx.runId).json.step, null, 'dispatch order hides phase steps');
+  assert.equal(ctx.b2a('finish', ctx.runId).json.status, 'running');
+});
+
+test('R3 a session that lost the lock cannot write a pending gate', (t) => {
+  const ctx = start(t);
+  for (const n of ['gap-report.json', 'requirements.json']) cp(ctx.R, n);
+  fs.writeFileSync(path.join(ctx.R, 'lock'), JSON.stringify({ session: 'other', host: 'h', ts: Date.now() }));
+  const r = ctx.b2a('gate', ctx.runId, 'G1');
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /locked by session other/);
+  assert.equal(fs.existsSync(path.join(ctx.R, 'pending-gate.json')), false);
+  assert.notEqual(readState(ctx.R).status, 'awaiting_approval');
 });
 
 test('#48 a refused build step does not change the recorded phase', (t) => {

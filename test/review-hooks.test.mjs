@@ -9,7 +9,7 @@ import { tmpProject, readFix } from './helpers.mjs';
 import * as st from '../lib/state.mjs';
 import { writeJson } from '../lib/fsutil.mjs';
 import { decide as policy } from '../hooks/scripts/policy-guard.mjs';
-import { checkCommand } from '../hooks/scripts/git-guard.mjs';
+import { checkCommand, decide as gitDecide } from '../hooks/scripts/git-guard.mjs';
 import { decide as artifactDecide } from '../hooks/scripts/artifact-check.mjs';
 import { segments, stripPrefix, redirections } from '../hooks/scripts/shell-parse.mjs';
 import { isMain } from '../hooks/scripts/_hook.mjs';
@@ -136,5 +136,68 @@ test('#28 isMain: compares filesystem paths, so encoded characters (spaces) matc
     assert.ok(!isMain(pathToFileURL(`${file}x`).href));
   } finally {
     process.argv[1] = saved;
+  }
+});
+
+test('R7 git-guard: --config-env, include config and GIT_* env assignments are rejected', () => {
+  const ctx = { cwd: '/p', projectRepo: 'me/app', improveRepos: new Set(), exec: () => 'git@github.com:me/app.git' };
+  for (const bad of [
+    'git --config-env=url.https://evil/.pushInsteadOf=E push origin b2a/x', 'git --config-env url.x.pushInsteadOf=E push origin b2a/x',
+    'git -c include.path=/tmp/c push origin b2a/x', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.x.pushInsteadOf GIT_CONFIG_VALUE_0=y git push origin b2a/x',
+    'env GIT_CONFIG_PARAMETERS=x git push origin b2a/x', 'export GIT_CONFIG_COUNT=1; git push origin b2a/x',
+  ]) {
+    assert.ok(checkCommand(bad, ctx), bad);
+  }
+  assert.equal(checkCommand('git push origin b2a/x', ctx), null);
+});
+
+test('R10 git-guard: a command name from a substitution is denied; substitutions as arguments still fine', () => {
+  const ctx = { cwd: '/p', projectRepo: 'me/app', improveRepos: new Set(), exec: () => 'git@github.com:me/app.git' };
+  for (const bad of ['$(printf git) push origin main', '`echo git` push origin main', '$G push origin main', '"${G}" push origin main', 'env $G push origin main']) {
+    assert.match(checkCommand(bad, ctx) || 'ALLOWED', /substitution/, bad);
+  }
+  assert.equal(checkCommand('echo $(date) "$HOME"', ctx), null);
+});
+
+test('R10 git-guard decide: no text prefilter, so quoting cannot hide git', (t) => {
+  const { root } = setup(t);
+  const exec = () => 'git@github.com:me/app.git';
+  for (const c of ['g\\it push origin main', 'gi""t push origin main', '$(printf gi)t push origin main']) {
+    assert.ok(denied(gitDecide({ tool_name: 'Bash', tool_input: { command: c }, cwd: root }, { exec })), c);
+  }
+  let calls = 0;
+  assert.ok(!denied(gitDecide({ tool_name: 'Bash', tool_input: { command: 'ls -la' }, cwd: root }, { exec: () => { calls++; return ''; } })));
+  assert.equal(calls, 0, 'origin is only resolved when needed');
+});
+
+test('R11 shell-parse: backslash-newline is a line continuation, literal newlines still split', () => {
+  assert.deepEqual(segments('sort --outp\\\nut=src/a in'), [['sort', '--output=src/a', 'in']]);
+  assert.deepEqual(segments('echo "a\\\nb"'), [['echo', 'ab']]);
+  assert.deepEqual(segments("echo 'a\\\nb'"), [['echo', 'a\\\nb']]);
+  assert.deepEqual(segments('git push \\\n  origin main'), [['git', 'push', 'origin', 'main']]);
+  assert.deepEqual(segments('a\nb'), [['a'], ['b']]);
+});
+
+test('R12 shell-parse: redirections are found before launcher stripping and are never command words', (t) => {
+  assert.deepEqual(stripPrefix(['env', '-u', '>src/app.js']), []);
+  assert.deepEqual(stripPrefix(['>/dev/null', '<in', 'git', 'push']), ['git', 'push']);
+  assert.deepEqual(redirections(['env', '-u', '>src/app.js']), ['src/app.js']);
+  const ctx = { cwd: '/p', projectRepo: 'me/app', improveRepos: new Set(), exec: () => 'git@github.com:me/app.git' };
+  assert.match(checkCommand('>/dev/null git push origin main', ctx), /protected/);
+  assert.match(checkCommand('<<EOF git push origin main\nx\nEOF', ctx), /not allowed/);
+  const { root } = setup(t);
+  const B = (command) => policy({ tool_name: 'Bash', tool_input: { command }, cwd: root }, { pluginRoot: '/plug' });
+  for (const bad of ['env -u >src/app.js ls', 'env -u >src/app.js', 'timeout >src/a 5 ls', 'sort --outp\\\nut=src/a in']) assert.ok(denied(B(bad)), bad);
+  for (const ok of ['cat <src/a', 'ls >/dev/null 2>&1', 'grep x <<< "y"']) assert.ok(!denied(B(ok)), ok);
+});
+
+test('R8/R9 policy-guard: abbreviated long options and uniq - operand are caught', (t) => {
+  const { root } = setup(t);
+  const B = (command) => policy({ tool_name: 'Bash', tool_input: { command }, cwd: root }, { pluginRoot: '/plug' });
+  for (const bad of ['sort --o=src/a in', 'sort --outp src/a in', 'sort --compress=sh in', 'sort --co=sh in', 'date --se=x', 'file --comp x', 'uniq - src/app.js', 'uniq a -']) {
+    assert.ok(denied(B(bad)), bad);
+  }
+  for (const ok of ['sort --check a', 'sort --key=1 --reverse a', 'sort --numeric-sort a', 'uniq -', 'uniq -c a', 'rg --pre-glob "*.gz" foo']) {
+    assert.ok(!denied(B(ok)), ok);
   }
 });

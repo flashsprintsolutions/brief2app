@@ -184,4 +184,6 @@ test('fetchProfileDir: refresh replaces snapshot atomically; failure keeps old; 
   await assert.rejects(fetchProfileDir(ref, { projectRoot: dir, env: { GH_TOKEN: 'tok-b' }, fetchImpl: fakeFetch({}) }), /Cannot fetch/);
   await assert.rejects(fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({ [`${base}agents?ref=v1`]: { status: 403 } }) }), /HTTP 403/);
   assert.equal(await fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({}) }), out);
+  // R17: access denied on a file download does not fall back either
+  await assert.rejects(fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({ [`${base}agents?ref=v1`]: listing('a.md'), [`${base}agents/a.md?ref=v1`]: { status: 401 } }) }), /HTTP 401/);
 });

@@ -27,20 +27,27 @@ const READONLY_CMDS = new Set([
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false',
   'which', 'stat', 'file', 'diff', 'sort', 'uniq', 'jq', 'tree', 'date', 'basename', 'dirname', 'realpath', 'du',
 ]);
-// Options that make an allowlisted command write files or run programs (fail closed: clustered short flags too).
+// Options that make an allowlisted command write files or run programs: a short-flag regex
+// (clustered flags too) and long names. GNU getopt accepts any unambiguous prefix (--outp,
+// --compress), so a long option that is a prefix of a listed name is rejected (fail closed).
 const READONLY_WRITE_OPTS = {
-  sort: /^-[^-]*o|^--(output|compress-program)/,
-  find: /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/,
-  date: /^-[^-I]*s|^--set/,
-  tree: /^-[^-]*o|^--output/,
-  file: /^-[^-]*C|^--compile/,
-  rg: /^--pre(=|$)/,
+  sort: { short: /^-[^-]*o/, long: ['output', 'compress-program'] },
+  find: { short: /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/ },
+  date: { short: /^-[^-I]*s/, long: ['set'] },
+  tree: { short: /^-[^-]*o/, long: ['output'] },
+  file: { short: /^-[^-]*C/, long: ['compile'] },
+  rg: { long: ['pre'] },
 };
 export function readonlyWrites(seg) {
   const cmd = path.basename(seg[0]);
   const args = seg.slice(1);
-  if (cmd === 'uniq' && args.filter((a) => !a.startsWith('-')).length > 1) return true; // uniq in out
-  return args.some((a) => /^--output(=|$)/.test(a) || READONLY_WRITE_OPTS[cmd]?.test(a));
+  if (cmd === 'uniq' && args.filter((a) => a === '-' || !a.startsWith('-')).length > 1) return true; // uniq in out, uniq - out
+  const { short, long = [] } = Object.hasOwn(READONLY_WRITE_OPTS, cmd) ? READONLY_WRITE_OPTS[cmd] : {};
+  return args.some((a) => {
+    if (!/^--./.test(a)) return !!short?.test(a);
+    const name = a.slice(2).split('=')[0];
+    return [...long, 'output'].some((l) => l.startsWith(name));
+  });
 }
 const READONLY_GIT = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'branch', 'remote', 'config']);
 
@@ -114,14 +121,15 @@ function checkPackages(command, ctx) {
 
 function bashWritesBeforeG2(command, ctx) {
   for (const raw of segments(command)) {
-    const seg = stripPrefix(raw);
-    if (!seg.length) continue;
-    for (const t of redirections(seg)) {
+    // redirections on the raw segment: a launcher must not swallow one as an option value (env -u >f)
+    for (const t of redirections(raw)) {
       if (t === '/dev/null') continue;
       if (!t || /[$`~*?[]/.test(t)) return `shell redirection to an unresolvable target "${t}" before the plan is approved (G2)`;
       const abs = path.resolve(ctx.cwd, t);
       if (!isInside(ctx.b2aDir, abs)) return `shell redirection to ${t} before the plan is approved (G2)`;
     }
+    const seg = stripPrefix(raw);
+    if (!seg.length) continue;
     const cmd = path.basename(seg[0]);
     if (SHELL_WRAPPERS.has(cmd)) return `"${cmd}" is not allowed before the plan is approved (G2)`;
     if (cmd === 'node' && seg[1] && path.resolve(ctx.cwd, seg[1]) === path.join(ctx.pluginRoot, 'bin', 'brief2app.mjs')) continue;

@@ -100,11 +100,42 @@ test('openPr: resumable; saves commit/pushed/url and skips finished steps on ret
   assert.equal(calls.length, 1, 'already opened: no more calls');
 });
 
-test('currentDiff: staged before commit, the saved commit after; rejects a moved HEAD', () => {
+test('currentDiff: always diffs from the prepared base; rejects a moved HEAD or an extra commit', () => {
   const { exec, calls } = recorder();
-  currentDiff('/w', undefined, exec);
-  assert.deepEqual(calls.at(-1).args, ['-C', '/w', 'diff', '--cached']);
-  currentDiff('/w', 'abc123', exec);
-  assert.deepEqual(calls.at(-1).args, ['-C', '/w', 'diff', 'abc123^', 'abc123']);
-  assert.throws(() => currentDiff('/w', 'other', exec), /not the prepared commit/);
+  currentDiff('/w', 'abc123', undefined, exec);
+  assert.deepEqual(calls.at(-1).args, ['-C', '/w', 'diff', '--cached', 'abc123']);
+  assert.ok(!Object.values(calls.at(-1).env).includes(process.env.GH_TOKEN ?? '\0'), 'diff runs without credentials');
+  currentDiff('/w', 'abc123', 'abc123', exec);
+  assert.deepEqual(calls.at(-1).args, ['-C', '/w', 'diff', 'abc123', 'abc123']);
+  assert.throws(() => currentDiff('/w', 'abc123', 'other', exec), /not the prepared commit/);
+  assert.throws(() => currentDiff('/w', 'base0', undefined, exec), /moved off the prepared base/);
+  const extra = (cmd, args) => (args.includes('rev-parse') ? (args.at(-1).endsWith('^') ? 'checkcommit\n' : 'c1\n') : '');
+  assert.throws(() => currentDiff('/w', 'base0', 'c1', extra), /not directly on the prepared base/);
+  assert.throws(() => currentDiff('/w', undefined, undefined, exec), /no base commit/);
+});
+
+test('prepare: records the base before the patch, stages without credentials, checks run in a copy', (t) => {
+  const tmp = tmpProject(t);
+  const { exec, calls } = recorder();
+  const r = prepare({ target: 'up/r', proposal: { slug: 'x', patch: 'p' }, creds: { token: 'tkn' }, exec, tmpRoot: tmp });
+  assert.equal(r.base, 'abc123');
+  const i = (pred) => calls.findIndex(pred);
+  assert.ok(i((c) => c.args.includes('rev-parse')) < i((c) => c.args.includes('apply')), 'base recorded before apply');
+  for (const c of calls.slice(1)) assert.ok(!Object.values(c.env).includes('tkn'), `${c.cmd} ${c.args.join(' ')} has no token`);
+  assert.deepEqual(calls.find((c) => c.args.includes('diff')).args.slice(-2), ['--cached', 'abc123']);
+  for (const c of calls.filter((x) => x.cwd)) assert.notEqual(c.cwd, r.dir, 'checks never run in the published repo');
+});
+
+test('prepare: fails when the checks change the prepared repo (tree or HEAD)', (t) => {
+  const tmp = tmpProject(t);
+  for (const moved of ['tree', 'head']) {
+    let diffs = 0;
+    let revs = 0;
+    const exec = (cmd, args) => {
+      if (args.includes('diff')) return moved === 'tree' && ++diffs > 1 ? 'diff --git a/y b/y\n+sneaky\n' : 'diff --git a/x b/x\n+line\n';
+      if (args.includes('rev-parse')) return moved === 'head' && ++revs > 1 ? 'checkcommit\n' : 'abc123\n';
+      return 'ok';
+    };
+    assert.throws(() => prepare({ target: 'up/r', proposal: { slug: 'x', patch: 'p' }, creds: {}, exec, tmpRoot: tmp }), /checks changed the prepared repository/, moved);
+  }
 });

@@ -22,9 +22,11 @@ export function parseGit(seg) {
   let i = 1;
   let cwdOverride = null;
   while (i < seg.length && seg[i].startsWith('-')) {
+    // --config-env sets config from an env var we cannot see: reject outright
+    if (/^--config-env(=|$)/.test(seg[i])) return { sub: null, args: [], cwdOverride, unsafe: 'git --config-env is not allowed' };
     if (GIT_GLOBAL_OPTS_WITH_ARG.has(seg[i])) {
       if (seg[i] === '-C') cwdOverride = seg[i + 1];
-      if (seg[i] === '-c' && /^(alias\.|core\.sshCommand|core\.hooksPath|credential\.|url\.|remote\.)/i.test(seg[i + 1] || '')) {
+      if (seg[i] === '-c' && /^(alias\.|core\.sshCommand|core\.hooksPath|credential\.|url\.|remote\.|include)/i.test(seg[i + 1] || '')) {
         return { sub: null, args: [], cwdOverride, unsafe: `git -c ${seg[i + 1]} is not allowed` };
       }
       i += 2;
@@ -89,10 +91,15 @@ function flagValue(args, names) {
  */
 export function checkCommand(command, ctx) {
   const exec = ctx.exec || defaultExec;
-  const allowedRepos = new Set([ctx.projectRepo, ...ctx.improveRepos].filter(Boolean).map((r) => r.toLowerCase()));
   for (const raw of segments(command)) {
+    // GIT_CONFIG_*, GIT_DIR, ... in the environment can redirect a push after we inspect it
+    // (export/env/prefix forms alike; fail closed on any GIT_*= word)
+    if (raw.some((a) => /^GIT_\w*=/.test(a))) {
+      return 'setting GIT_* environment variables is not allowed during a brief2app run';
+    }
     const seg = stripPrefix(raw);
     if (!seg.length) continue;
+    if (/[$`]/.test(seg[0])) return `command name "${seg[0]}" comes from a substitution and cannot be checked`;
     const cmd = path.basename(seg[0]);
     if (SHELL_WRAPPERS.has(cmd) && seg.slice(1).some((a) => /(^|[\s;&|(`])(git|gh)(\s|$)/.test(a) || a === 'git' || a === 'gh')) {
       return `running git/gh through "${cmd}" is not allowed during a brief2app run`;
@@ -143,6 +150,7 @@ export function checkCommand(command, ctx) {
         continue;
       }
       if (group === 'pr' && (action === 'create' || action === 'view')) {
+        const allowedRepos = new Set([ctx.projectRepo, ...ctx.improveRepos].filter(Boolean).map((r) => r.toLowerCase()));
         if (repoFlag && !allowedRepos.has(parseRepo(repoFlag)?.toLowerCase())) return `gh pr ${action} against ${repoFlag} is not allowed`;
         continue;
       }
@@ -164,17 +172,26 @@ export function decide(input, { env = process.env, exec = defaultExec } = {}) {
   const projectRoot = projectRootOf(input, env);
   const run = activeRun(projectRoot);
   if (!run || !run.dir) return allow();
+  // no text prefilter: quoting (g\it, gi""t) and substitutions hide the command name from a regex
   const command = String(input.tool_input?.command || '');
-  if (!/\b(git|gh|hub|curl)\b/.test(command)) return allow();
   const improve = readJsonSafe(path.join(run.dir, 'improve.json')) || {};
-  let projectRepo = null;
-  try {
-    projectRepo = parseRepo(exec('git', ['-C', projectRoot, 'remote', 'get-url', 'origin']));
-  } catch {
-    /* no remote yet */
-  }
-  const improveRepos = new Set([improve.target, improve.fork].filter(Boolean).map((r) => r.toLowerCase()));
-  const reason = checkCommand(command, { cwd: path.resolve(input.cwd || projectRoot), projectRepo, improveRepos, exec });
+  let projectRepo;
+  const ctx = {
+    cwd: path.resolve(input.cwd || projectRoot),
+    improveRepos: new Set([improve.target, improve.fork].filter(Boolean).map((r) => r.toLowerCase())),
+    exec,
+    get projectRepo() { // resolved only when a push or gh pr needs it
+      if (projectRepo === undefined) {
+        try {
+          projectRepo = parseRepo(exec('git', ['-C', projectRoot, 'remote', 'get-url', 'origin']));
+        } catch {
+          projectRepo = null; // no remote yet
+        }
+      }
+      return projectRepo;
+    },
+  };
+  const reason = checkCommand(command, ctx);
   if (!reason) return allow();
   hookLog(run, { role: 'git-guard', tool: 'Bash', decision: 'deny', reason });
   return deny(reason);

@@ -70,6 +70,7 @@ export function segments(command) {
     }
     if (quote === '"') {
       if (c === quote) quote = null;
+      else if (c === '\\' && command[i + 1] === '\n') i++; // line continuation
       else if (c === '\\' && i + 1 < command.length) { tok += command[++i]; hasTok = true; }
       else if (c === '$' && command[i + 1] === '(') { i++; open(')'); }
       else if (c === '`') open('`');
@@ -77,6 +78,7 @@ export function segments(command) {
       continue;
     }
     if (c === "'" || c === '"') { quote = c; hasTok = true; continue; }
+    if (c === '\\' && command[i + 1] === '\n') { i++; continue; } // line continuation: joins the word
     if (c === '\\' && i + 1 < command.length) { tok += command[++i]; hasTok = true; continue; }
     if (c === '$' && command[i + 1] === '(') { i++; open(')'); continue; }
     if (c === '`') {
@@ -146,6 +148,7 @@ const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
  * `command -v/-V` only looks a name up; the segment is returned starting at `command`.
  */
 export function stripPrefix(seg) {
+  seg = splitRedirs(seg).words; // a redirection is never a command word or an option value
   let i = 0;
   for (;;) {
     while (i < seg.length && ASSIGN.test(seg[i])) i++;
@@ -166,18 +169,30 @@ export function stripPrefix(seg) {
   }
 }
 
-/** Redirection targets in a segment (> file, >> file, >| file, <> file, &> file, 2> file, >& file). */
-export function redirections(seg) {
+const REDIR = /^(?:\d*|&)(>>|>\||>|<>|<<<|<<-?|<)(&?)(.*)$/;
+
+/**
+ * Split a segment into plain words and output redirection targets (> f, >> f, >| f, <> f, &> f,
+ * 2> f, >& f). Input redirections (< f, <<< w) and heredoc markers are dropped; a heredoc body
+ * stays as a trailing word. Redirections may appear anywhere, even before the command name.
+ */
+export function splitRedirs(seg) {
+  const words = [];
   const targets = [];
   for (let i = 0; i < seg.length; i++) {
-    const m = seg[i].match(/^(?:\d*|&)(?:>>|>\||>|<>)(&?)(.*)$/);
-    if (!m) continue;
-    let target = m[2];
+    const m = seg[i].match(REDIR);
+    if (!m) { words.push(seg[i]); continue; }
+    if (m[1].startsWith('<<') && m[1] !== '<<<') continue; // heredoc marker
+    let target = m[3];
     if (target === '') target = seg[++i] ?? '';
-    if (m[1] && /^(\d+|-)$/.test(target)) continue; // 2>&1, >&-
+    if (m[1] === '<' || m[1] === '<<<') continue;
+    if (m[2] && /^(\d+|-)$/.test(target)) continue; // 2>&1, >&-
     targets.push(target);
   }
-  return targets;
+  return { words, targets };
 }
+
+/** Output redirection targets in a segment (see splitRedirs). */
+export const redirections = (seg) => splitRedirs(seg).targets;
 
 export const SHELL_WRAPPERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'eval', 'xargs', 'source', '.']);
