@@ -214,3 +214,11 @@ test('round 3: integrator rollbacks allowed; wrappers checked recursively; quote
   assert.deepEqual(redirections(segments("echo x >'src/a.ts'")[0]), ['src/a.ts']);
   assert.deepEqual(redirections(segments("echo x '>src/a.ts'")[0]), []);
 });
+
+test('round 4: a quoted fd digit is an argument, the redirection after it stays real', () => {
+  assert.deepEqual(redirections(segments('echo "2">src/app.js')[0]), ['src/app.js']);
+  assert.deepEqual(redirections(segments("echo '2'>>src/app.js")[0]), ['src/app.js']);
+  assert.deepEqual(redirections(segments("echo '2>src/app.js'")[0]), []);
+  assert.deepEqual(redirections(segments('cmd 2>err.log')[0]), ['err.log']);
+  assert.deepEqual(redirections(segments('cmd 2>&1')[0]), []);
+});

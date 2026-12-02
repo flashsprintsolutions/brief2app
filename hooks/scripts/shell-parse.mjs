@@ -115,8 +115,8 @@ export function segments(command) {
       i += 1 + m[0].length;
       continue;
     }
-    // operators split a word: `echo hi>f` -> echo, hi, >f ; an all-digit word is an fd prefix (2>f)
-    if ((c === '>' || c === '<') && hasTok && !/^\d+$/.test(tok) && !tok.endsWith('>') && !tok.endsWith('<') && tok !== '&') pushTok();
+    // operators split a word: `echo hi>f` -> echo, hi, >f ; an unquoted all-digit word is an fd prefix (2>f), a quoted one ("2">f) is an argument
+    if ((c === '>' || c === '<') && hasTok && !(/^\d+$/.test(tok) && !mask.includes('1')) && !tok.endsWith('>') && !tok.endsWith('<') && tok !== '&') pushTok();
     if (c === '|' && tok.endsWith('>')) { add(c, false); continue; } // >| clobber
     if (c === ';' || c === '\n' || c === '|' || c === '&') {
       // keep redirections like 2>&1 / &> intact as tokens
