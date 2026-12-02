@@ -13,7 +13,7 @@ These steps take you from a fork to a working install.
 6. **Release.** Merge to `main` with Conventional Commits. release-please opens a release PR, and merging that PR tags `brief2app--v<x.y.z>`.
 7. **Install** from the fork:
    ```sh
-   claude plugin marketplace add acme/brief2app
+   claude plugin marketplace add https://github.com/acme/brief2app
    claude plugin install brief2app@brief2app
    claude plugin details brief2app
    ```
