@@ -20,7 +20,7 @@ claude plugin marketplace add flashsprintsolutions/brief2app
 claude plugin install brief2app@brief2app
 ```
 
-Requires Claude Code ≥ 2.1.323 and Node 22+. Runtime dependencies (ajv, yaml) are installed into the plugin data directory on first session start.
+Requires Claude Code ≥ 2.1.323 and Node 22.8+. Runtime dependencies (ajv, yaml) are installed into the plugin data directory on first session start.
 
 To pick up new releases, turn on auto-update for this marketplace in `/plugin` → Marketplaces, or run `claude plugin update brief2app@brief2app`. Orgs can pin a version through managed settings.
 
