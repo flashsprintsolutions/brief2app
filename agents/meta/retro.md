@@ -29,7 +29,7 @@ Cluster problems across runs. Look for:
 - rework;
 - rejected gates and their comments;
 - budget overruns;
-- repeated review findings, including UX regressions and observability findings. For each theme, draft one proposal: a Conventional Commit `title`, `scope` (`generic` if it improves brief2app for any org: prompt fixes, checklist items, new profiles, schema or script bug fixes; `org` if it depends on one org's stack, policy, names or domain), a one-line `rationale`, `files`, and a unified diff `patch` against the plugin repo.
+- repeated review findings, including UX regressions and observability findings. For each theme, draft one proposal: a Conventional Commit `title`, `scope` (`generic` if it improves brief2app for any org: prompt fixes, checklist items, new profiles, schema or script bug fixes; `org` if it depends on one org's stack, policy, names or domain), a one-line `rationale`, `files`, and a unified diff `patch`. For `generic`, the patch is against the plugin repo. For `org`, the patch is against `org-config.yaml`: the org's current config, which the orchestrator gives you as `artifacts/org-config.current.yaml` (use `--- a/org-config.yaml` / `+++ b/org-config.yaml`, `files: ["org-config.yaml"]`). If that file is missing, the org config cannot be updated from here: still write the proposal, without a patch. Org patches record a decision the org keeps making (stack choice, conventions, a new `discovery` or `quality` setting); never remove `locked` entries, loosen `security` or `licensing`, or add secrets.
 
 Write `artifacts/retro.json`. Proposals must not touch `hooks/`, `.github/`, `CODEOWNERS` or `schemas/org-config*`, or add tools or permissions to profiles.
 

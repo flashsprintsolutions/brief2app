@@ -78,8 +78,10 @@ Third-party marketplaces do not auto-update by default. Either turn auto-update 
 
 `selfImprove.mode` controls where retro proposals go:
 
-- `on` (default): proposals become a PR, after G5 review.
+- `on` (default): after every run, retro proposals are applied after G5 review:
+  - **generic** proposals (better prompts, checklists, fixes) become a PR to the plugin;
+  - **org** proposals (your stack, conventions, settings) update your org config where it lives: a local file (`--org-config ./org.yaml`, `.brief2app/org-config.yaml`, the plugin option or `BRIEF2APP_ORG_CONFIG`) is updated in place, and a `github:owner/repo/path@ref` org config gets a PR to that repo.
 - `local`: proposals are saved to `~/.brief2app/retros` only.
 - `off`: no proposals.
 
-`selfImprove.target` sends PRs to an internal fork instead of upstream. Every proposal is scanned for secrets, which block the PR, and for org-specific terms, which are highlighted. Org-specific proposals stay local.
+`selfImprove.target` sends plugin PRs to an internal fork instead of upstream. Every proposal is scanned for secrets, which block it, and for org-specific terms, which are highlighted. An org config that is managed by admins, served from an https URL, or pinned with `#sha256=` is never changed by brief2app: its proposals are saved locally. Org proposals never remove `locked` keys or loosen `security` or `licensing`, and G5 calls out any change to those sections.

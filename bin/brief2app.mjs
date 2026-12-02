@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { PLUGIN_ROOT, pluginVersion } from '../lib/deps.mjs';
 import { validate, assertValid, schemaNames } from '../lib/validate.mjs';
-import { resolveConfig, parseYamlSafe, validateLayer, migrate, ConfigError } from '../lib/resolve-config.mjs';
+import { resolveConfig, parseYamlSafe, validateLayer, migrate, ConfigError, loadRefText } from '../lib/resolve-config.mjs';
 import * as st from '../lib/state.mjs';
 import * as ap from '../lib/approvals.mjs';
 import * as budget from '../lib/budget.mjs';
@@ -570,7 +570,7 @@ commands.improve = async ([action, ...rest]) => {
     if (mode !== 'on') throw new Error(`selfImprove.mode is ${mode}; PRs are disabled`);
     const p = retro.proposals.find((x) => x.slug === values.proposal);
     if (!p) throw new UsageError(`--proposal must be one of: ${retro.proposals.map((x) => x.slug).join(', ')}`);
-    if (p.scope !== 'generic') throw new Error(`proposal ${p.slug} is scope:org; org-specific proposals are kept local, never sent as plugin PRs`);
+    if (p.scope === 'org') return prepareOrg(dir, retro, p, eff, root);
     const target = resolveTarget({ orgTarget: eff?.config?.selfImprove?.target, marketplaceSource: values['marketplace-source'] });
     if (!target.repo) throw new Error(target.warnings.join(' '));
     const creds = detectCredentials();
@@ -602,13 +602,64 @@ commands.improve = async ([action, ...rest]) => {
     // G5 binds to the exact prepared diff: its sha256 is recorded in the G5 decision data.
     const approvedSha = g5.record.data?.diffs?.[rec.slug];
     if (!approvedSha) throw new Error(`G5 approval does not name the reviewed diff of ${rec.slug}; record G5 with --data '{"diffs":{"${rec.slug}":"<diffSha256 from improve prepare>"}}'`);
+    if (rec.kind === 'org-local') {
+      // Local org config: written in place, only if it is still the file that was reviewed.
+      const diff = fs.readFileSync(artifactPath(dir, `improve-${rec.slug}.diff`), 'utf8');
+      if (improve.digest(diff) !== approvedSha) throw new Error('the change differs from what was approved at G5; re-run improve prepare and review again');
+      if (improve.digest(fs.readFileSync(rec.file, 'utf8')) !== rec.beforeSha256) throw new Error(`${rec.file} changed since improve prepare; re-run prepare and review again`);
+      const next = fs.readFileSync(artifactPath(dir, `improve-${rec.slug}.org.yaml`), 'utf8');
+      if (findSecrets(next).length) throw new Error('secrets detected in the proposed org config; update is blocked');
+      atomicWrite(rec.file, next);
+      out({ updated: rec.file });
+      return;
+    }
     const current = improve.currentDiff(rec.workdir, rec.base, rec.commit);
     if (findSecrets(current).length) throw new Error('secrets detected in the working copy; PR creation is blocked');
     if (improve.digest(current) !== approvedSha) throw new Error('the change differs from what was approved at G5; re-run improve prepare and review again');
-    const url = improve.openPr({ dir: rec.workdir, branch: rec.branch, target: rec.target, fork: rec.fork, title: rec.title, body: rec.body, creds: detectCredentials(), state: rec, save: (s) => writeJson(recFile, s) });
+    const labels = rec.kind === 'org-pr' ? ['self-improvement', 'scope:org'] : undefined;
+    const url = improve.openPr({ dir: rec.workdir, branch: rec.branch, target: rec.target, fork: rec.fork, title: rec.title, body: rec.body, creds: detectCredentials(), state: rec, save: (s) => writeJson(recFile, s), labels });
     out({ url });
-  } else throw new UsageError('improve target|precheck|save-local|prepare|open-pr');
+  } else if (action === 'org-source') {
+    // The top-level org config text, for the retro agent to write scope:org patches against.
+    const t = improve.orgTarget(eff?.sources, root);
+    if (t.kind === 'none') return out({ kind: 'none', reason: t.reason });
+    const { text } = await loadRefText(t, { creds: detectCredentials() });
+    const file = artifactPath(dir, 'org-config.current.yaml');
+    atomicWrite(file, text);
+    out({ kind: t.kind, ref: t.kind === 'local' ? t.path : t.raw, file });
+  } else throw new UsageError('improve target|precheck|save-local|org-source|prepare|open-pr');
 };
+
+/** scope:org proposal: update the local org config file, or prepare a PR to the github: org config repo. */
+function prepareOrg(dir, retro, p, eff, root) {
+  const t = improve.orgTarget(eff?.sources, root);
+  if (t.kind === 'none') {
+    improve.saveLocal(retro);
+    return out({ savedLocally: true, reason: t.reason });
+  }
+  let record;
+  if (t.kind === 'local') {
+    const before = fs.readFileSync(t.path, 'utf8');
+    const { next, diff } = improve.applyOrgPatch(before, p.patch);
+    atomicWrite(artifactPath(dir, `improve-${p.slug}.org.yaml`), next);
+    record = { slug: p.slug, kind: 'org-local', file: t.path, beforeSha256: improve.digest(before), title: p.title, diff };
+  } else {
+    const repo = `${t.owner}/${t.repo}`;
+    const creds = detectCredentials();
+    const pf = preflight(repo, { creds });
+    if (!pf.ok) {
+      improve.saveLocal(retro);
+      return out({ savedLocally: true, error: pf.error, login: pf.loginHint });
+    }
+    const prep = improve.prepareOrgPr({ target: t, proposal: p, creds });
+    record = { slug: p.slug, kind: 'org-pr', target: repo, fork: pf.push ? null : pf.fork, branch: prep.branch, base: prep.base, workdir: prep.dir, title: p.title, body: improve.prBody(p, prep.checks), checks: prep.checks, diff: prep.diff };
+  }
+  const pre = precheck({ diff: record.diff, prTitle: p.title, prBody: record.body || p.rationale, config: eff?.config });
+  const { diff, ...rest } = { ...record, precheck: pre, diffSha256: improve.digest(record.diff) };
+  writeJson(artifactPath(dir, `improve-${p.slug}.json`), rest);
+  atomicWrite(artifactPath(dir, `improve-${p.slug}.diff`), diff);
+  out({ ...rest, diffFile: artifactPath(dir, `improve-${p.slug}.diff`) });
+}
 
 commands.gh = async ([action, repo]) => {
   if (action !== 'preflight') throw new UsageError('gh preflight <owner/repo>');

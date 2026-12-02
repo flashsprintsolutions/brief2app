@@ -60,7 +60,7 @@ Only after every phase is accepted. Run `devops-release` in release mode → `re
 See `gate-ux.md` G4. After approval, tell the human which CI workflow deploys and how to trigger it. Agents never hold production credentials.
 
 ## retro (only if selfImprove.mode is local or on)
-Run `retro` → `retro.json`. Then `B2A improve save-local <run-id>` (always). If mode is `on`, for each **generic** proposal: `B2A improve prepare <run-id> --proposal <slug>` (clones the target, applies the patch, runs tests and `claude plugin validate --strict`, runs pre-checks).
+First `B2A improve org-source <run-id>` (gives the retro agent the current org config, if one can be updated). Run `retro` → `retro.json`. Then `B2A improve save-local <run-id>` (always). If mode is `on`, for each proposal: `B2A improve prepare <run-id> --proposal <slug>`. A **generic** proposal clones the plugin, applies the patch, runs tests and `claude plugin validate --strict`, and runs pre-checks. An **org** proposal applies its patch to the org config and validates it: a local org config file is updated in place after G5, a `github:` org config gets a PR to that repo.
 
 ## gate:G5 — developer reviews the PR (mode `on` only)
-See `gate-ux.md` G5. Then, per approved proposal: `B2A improve open-pr <run-id> --proposal <slug>`.
+See `gate-ux.md` G5. Then, per approved proposal: `B2A improve open-pr <run-id> --proposal <slug>` (opens the PR, or writes the local org config file).
