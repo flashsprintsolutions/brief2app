@@ -14,7 +14,7 @@ locked: [auth.provider]
 auth: { provider: auth0, protocol: oidc }
 ```
 
-Then save the application brief below to `brief.md` in the current directory, and run `/brief2app:build brief.md --headless`. The headless run stops at G1 (scope). Act as the human approver for **G1 only**, with the CLI path shown in `instructions` of `.brief2app/runs/<run-id>/pending-gate.json`: `node <cli> gaps list <run-id>`, accept every undecided item with `node <cli> gaps apply <run-id> --accept <ids>`, then `node <cli> approve <run-id> --gate G1 --decision approve --comment "eval: scripted G1"`. Then run `/brief2app:build --resume <run-id>`. Stop when the run is waiting for plan approval (G2) or blocked. Never approve G2 or any other gate.
+Then save the application brief below to `brief.md` in the current directory, and run `/brief2app:build brief.md --headless`. The headless run stops at G1 (scope). Act as the human approver for **G1 only**, with the CLI path shown in `instructions` of `.brief2app/runs/<run-id>/pending-gate.json`: `node <cli> gaps list <run-id>`, accept every undecided item the skeptic did not reject and reject the rest (`skepticVerdict: "rejected"`) with `node <cli> gaps apply <run-id> --accept <ids> --reject <ids>`, then `node <cli> approve <run-id> --gate G1 --decision approve --comment "eval: scripted G1"`. Then run `/brief2app:build --resume <run-id>`. Stop when the run is waiting for plan approval (G2) or blocked. Never approve G2 or any other gate.
 
 ---
 
