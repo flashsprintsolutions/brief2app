@@ -1,0 +1,29 @@
+# Running your own fork
+
+These steps take you from a fork to a working install.
+
+1. **Fork** `flashsprintsolutions/brief2app` to `<you>/brief2app` (for example `acme/brief2app`).
+2. **Point the manifest at the fork.** In `.claude-plugin/plugin.json`, set `"repository": "https://github.com/acme/brief2app"` and `"homepage"`. CI (`ci check-repository`) fails until you do. This field is also where self-improvement PRs go.
+3. **Owners.** In `.github/CODEOWNERS`, replace `@yog27ray` with your maintainer and security teams.
+4. **Repo settings:**
+   - branch protection on `main`: required checks `test`, `plugin` and `gate`, plus code-owner review;
+   - labels `self-improvement` and `run-evals`;
+   - "Allow GitHub Actions to create pull requests".
+5. **Secrets.** Add `EVAL_ANTHROPIC_API_KEY`, a key with a spend limit, if you want evals. Without it, the eval jobs fail and everything else still runs.
+6. **Release.** Merge to `main` with Conventional Commits. release-please opens a release PR, and merging that PR tags `brief2app--v<x.y.z>`.
+7. **Install** from the fork:
+   ```sh
+   claude plugin marketplace add acme/brief2app
+   claude plugin install brief2app@brief2app
+   claude plugin details brief2app
+   ```
+8. **Org config.** Follow [ORG-SETUP.md](ORG-SETUP.md).
+9. **Check.** In any project, `/brief2app:config show` should list your org config as a source.
+
+## Staying in sync with upstream
+
+`git fetch upstream && git merge upstream/main`. On a conflict in `plugin.json`, keep your `repository` value. Sending your own generic improvements upstream is optional: set `selfImprove.target: github:flashsprintsolutions/brief2app` in the org config.
+
+## Users without push access
+
+Self-improvement PRs are created with the user's own `gh` credentials. If the user cannot push to the target, the plugin forks the target to their account (`gh repo fork --clone=false`), pushes there, and opens the PR across forks.

@@ -1,0 +1,94 @@
+name: improve-gate
+
+# Runs on every PR to main. Self-improvement PRs (label "self-improvement") must not touch
+# protected paths. Evals need the API key secret, which fork PRs do not receive, so evals run
+# only for same-repo PRs labelled "run-evals", or when a maintainer dispatches this workflow.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to evaluate
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  CLAUDE_CODE_VERSION: "2.1.334"
+  EVAL_MODEL: claude-sonnet-5-5
+  EVAL_MAX_COST_USD: "25"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - if: github.event_name == 'workflow_dispatch'
+        run: gh pr checkout ${{ inputs.pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm test
+      - run: npm i -g @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}
+      - run: claude plugin validate --strict .
+      - run: node bin/brief2app.mjs ci validate-profiles
+      - name: Protected paths
+        run: node bin/brief2app.mjs ci protected-paths --base origin/main
+        env:
+          B2A_SELF_IMPROVEMENT_PR: ${{ contains(github.event.pull_request.labels.*.name, 'self-improvement') && '1' || '0' }}
+      - name: Secrets scan
+        run: node bin/brief2app.mjs ci secrets-scan --base origin/main
+
+  evals:
+    needs: gate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.labels.*.name, 'run-evals'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - if: github.event_name == 'workflow_dispatch'
+        run: gh pr checkout ${{ inputs.pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i -g @anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}
+      - name: Run eval suite
+        run: |
+          claude plugin eval . --model "$EVAL_MODEL" --judge-model claude-haiku-5-5 \
+            --max-cost-usd "$EVAL_MAX_COST_USD" --trust-plugin --no-publish \
+            --allow-tools Bash Write Edit WebFetch \
+            --json eval-results.json
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+      - name: Fetch latest main baseline
+        run: |
+          id=$(gh run list --workflow nightly.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -n "$id" ]; then gh run download "$id" --name eval-results-main --dir baseline; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Compare against main
+        run: node bin/brief2app.mjs ci compare-evals --results eval-results.json --baseline baseline/eval-results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: eval-results-pr
+          path: eval-results.json

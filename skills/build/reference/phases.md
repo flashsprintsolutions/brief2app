@@ -1,0 +1,66 @@
+# Steps
+
+`R` = `.brief2app/runs/<run-id>`. Agents get paths, the run directory, and the specific instruction below. Use the `Agent` tool with `subagent_type` set to the plugin-scoped name `brief2app:<folder>:<role>`:
+
+| Role | subagent_type |
+|---|---|
+| product-manager, architect, tech-lead | `brief2app:leadership:<role>` |
+| client-smb, client-midmarket, client-enterprise | `brief2app:customers:<role>` |
+| researcher, skeptic | `brief2app:research:<role>` |
+| designer-ux, developer, integrator, qa, devops-release | `brief2app:delivery:<role>` |
+| code-reviewer, security-reviewer | `brief2app:review:<role>` |
+| retro | `brief2app:meta:retro` |
+
+Custom roles from org/project/user profile directories use the name Claude Code lists for them (`B2A profiles list` shows where each came from).
+
+## intake (done by `init-run`)
+Writes `R/artifacts/brief.json` and `R/effective-config.json`. Exit check: brief schema valid; conflicts listed.
+
+## discovery
+Run the `gap-discovery` workflow with args `{runDir: R, checklists: [<plugin>/defaults/nfr-checklist.md, ...org checklists]}`. Org checklists: `extensions.checklists` from `effective-config.json` (fetch it with `B2A profiles list` first so it is cached).
+If workflows are unavailable, run the same agents yourself: `client-smb`, `client-midmarket`, `client-enterprise` in parallel (one message, three `Agent` calls), then `researcher`, then `skeptic`.
+Then: `B2A gaps normalize <run-id>` (dedupe, rank, cap at `discovery.maxItems`, label evidence-less items `unverified`, never promote to `must`).
+Record: `persona-feedback-*` and `gap-report` artifacts (`--depends-on brief`).
+Exit check: every gap item has `source` and `confidence` (schema-enforced).
+
+## requirements
+Run `product-manager` and `designer-ux` in parallel. Inputs: brief, gap-report, persona feedback, effective-config. Outputs: `requirements.json` (`--schema requirements.schema.json --depends-on gap-report`), `ux-spec.md`.
+
+## gate:G1 — scope
+See `gate-ux.md` G1. Includes item-by-item gap acceptance via `B2A gaps apply`.
+
+## architecture
+Run `architect`, then `security-reviewer` in *architecture mode* (threat model). Outputs: `architecture.json` (`--schema architecture.schema.json --depends-on requirements,effective-config`), `adr-*.json`, `threat-model.md`.
+Policy check: every `stack` entry whose key is in `config.locked` must match the effective config value; every dependency licence must not be on `licensing.denylist`. If either fails, send the architect the violations and re-run (max 2 times), then block.
+
+## plan
+Run `tech-lead`. Then `B2A plan check <run-id>`; send errors back to the tech lead (max 2 retries). Then `B2A plan render <run-id>` (writes `plan.md` with the cost forecast and records `plan`).
+
+## gate:G2 — full plan
+See `gate-ux.md` G2. Nothing is built before this approval.
+
+## build:<P>
+1. `B2A plan batches <run-id> <P>` → batches of task ids that can run in parallel (deps satisfied, disjoint `filesOwned`, capped by `maxParallelDevelopers`).
+2. For each batch, launch one `developer` per task **in a single message** (parallel). Each prompt: run id, task id, phase id, `R` paths, the task's `filesOwned`, and whether the project has a git remote. Developers run in worktrees on `b2a/<run-id>/<task-id>`.
+3. After all batches: `integrator` with the task ids in dependency order. For each failure in `merge-report.json`, re-invoke the owning developer with the error (max 3 attempts per task); then re-run the integrator. After 3 failed attempts, block for the human.
+4. Run the `parallel-review` workflow with `{runDir: R, phase: P, base: <default branch>, branch: b2a/<run-id>/phase-<P>}` (or run `qa`, `code-reviewer`, `security-reviewer` in parallel yourself).
+5. Blocking findings or failed QA → send them to developers as new fix tasks on the phase branch, then re-run step 4. Max 3 rounds, then block.
+Exit check: `qa-report.json` passed, no blocking findings.
+
+## demo:<P>
+Run `devops-release` in demo mode → `R/artifacts/phase-<P>/phase-report.md` (preview env or local run instructions, exit criteria with evidence).
+
+## gate:G3:<P> — phase acceptance
+See `gate-ux.md` G3. Then continue with the next phase.
+
+## release
+Only after every phase is accepted. Run `devops-release` in release mode → `release-record.json`, changelog, tag prepared. Do not deploy to production.
+
+## gate:G4 — production release
+See `gate-ux.md` G4. After approval, tell the human which CI workflow deploys and how to trigger it. Agents never hold production credentials.
+
+## retro (only if selfImprove.mode is local or on)
+Run `retro` → `retro.json`. Then `B2A improve save-local <run-id>` (always). If mode is `on`, for each **generic** proposal: `B2A improve prepare <run-id> --proposal <slug>` (clones the target, applies the patch, runs tests and `claude plugin validate --strict`, runs pre-checks).
+
+## gate:G5 — developer reviews the PR (mode `on` only)
+See `gate-ux.md` G5. Then, per approved proposal: `B2A improve open-pr <run-id> --proposal <slug>`.

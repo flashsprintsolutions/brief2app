@@ -1,0 +1,81 @@
+# Org setup
+
+## 1. Write the org config
+
+Start from [templates/org-config.example.yaml](../templates/org-config.example.yaml) and keep it in a repo you control, for example `acme/eng-standards/brief2app/org.yaml`.
+
+Rules for the file:
+
+- **`locked`** lists keys a project or brief cannot override. If a brief or project config conflicts with a locked key, the conflict is shown at G1 instead of being applied silently.
+- **Merging:** objects deep-merge and arrays replace.
+- **`extends`** takes another ref, up to 3 levels deep. Cycles are rejected.
+- **No secrets.** Values that look like secrets are rejected. Name the secret manager instead (`cloud.secrets`).
+- **Validate:** `/brief2app:config validate <ref>` checks the file. `/brief2app:config show` prints the effective config, with the layer each key came from.
+
+## 2. Point installs at it
+
+The first source found wins:
+
+| Source | Use for |
+|---|---|
+| `--org-config <ref>` on `/brief2app:build` | one run |
+| `BRIEF2APP_ORG_CONFIG` env var | CI / shells |
+| plugin option `orgConfigPath` (asked at install, `/plugin` → configure) | each developer |
+| `.brief2app/org-config.yaml` in the project | per project |
+| managed: `<managed dir>/brief2app/org-config.yaml` | IT-managed machines |
+
+The managed directory is:
+
+| OS | Path |
+|---|---|
+| macOS | `/Library/Application Support/ClaudeCode` |
+| Linux | `/etc/claude-code` |
+| Windows | `C:\Program Files\ClaudeCode` |
+
+A ref can be any of these:
+
+- a local path;
+- an `https://…` URL;
+- `github:owner/repo/path@ref`, fetched with the user's `gh` or `git` credentials so private repos work.
+
+Append `#sha256=<hex>` to pin the exact content.
+
+Remote configs are cached in `~/.brief2app/cache/config` with ETag revalidation. `cache.ttlMinutes` defaults to 60. If the network fails, the last good copy is used and the run says so.
+
+## 3. Fail closed (optional)
+
+To fail closed, set `requireOrgConfig: true` in the managed file, or `BRIEF2APP_REQUIRE_ORG_CONFIG=1`. A run then refuses to start if the org config cannot be loaded. Once a remote config has asked for this, the requirement is cached, so taking the network offline does not bypass it.
+
+## 4. Org agent profiles (optional)
+
+Profiles are looked up in this order. The first match by name wins.
+
+1. managed `<managed dir>/.claude/agents`
+2. org extension: `extensions.agentProfiles: github:acme/eng-standards/brief2app/agents@v3`
+3. project `.claude/agents`
+4. user `~/.claude/agents`
+5. built-in
+
+Profiles must keep the `x-brief2app` block (role, tier, inputs, outputs). Check them with `node bin/brief2app.mjs profiles validate`.
+
+## 5. Budgets
+
+`budgets.perRunUsdMax`, `perPhaseUsdMax` and `maxParallelDevelopers` control spend:
+
+- At 80% of a budget, the run warns.
+- At 100%, the run moves to `blocked: budget` and new subagents are denied.
+- `/brief2app:approve` or `brief2app budget raise <run> --run-usd N` raises the limit, and the raise is logged as a BUDGET approval.
+
+## 6. Auto-update and pinning
+
+Third-party marketplaces do not auto-update by default. Either turn auto-update on for the `brief2app` marketplace, or pin a release tag (`brief2app--v<x.y.z>`) using a marketplace source pinned to that git ref. See the Claude Code marketplace docs for the ref syntax your version supports.
+
+## 7. Self-improvement
+
+`selfImprove.mode` controls where retro proposals go:
+
+- `on` (default): proposals become a PR, after G5 review.
+- `local`: proposals are saved to `~/.brief2app/retros` only.
+- `off`: no proposals.
+
+`selfImprove.target` sends PRs to an internal fork instead of upstream. Every proposal is scanned for secrets, which block the PR, and for org-specific terms, which are highlighted. Org-specific proposals stay local.
