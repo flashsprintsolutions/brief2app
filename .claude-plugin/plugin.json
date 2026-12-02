@@ -26,6 +26,5 @@
       "options": ["off", "local", "on"],
       "sensitive": false
     }
-  },
-  "experimental": { "evals": "evals" }
+  }
 }

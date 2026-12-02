@@ -6,4 +6,4 @@
 
 * Initial release: orchestrator skill (`/brief2app:build`) with five human gates, 16 agent profiles,
   requirement-gap discovery, org config resolver with provenance, policy/git/artifact/budget hooks,
-  self-improvement loop, eval suite, CI and release automation.
+  self-improvement loop, CI and release automation.

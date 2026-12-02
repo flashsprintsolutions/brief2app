@@ -1,7 +1,7 @@
 name: improve-gate
 
 # Runs on every PR to main. Self-improvement PRs (label "self-improvement") must not touch
-# protected paths. Evals are not run here: they run locally through the claude CLI (npm run evals).
+# protected paths.
 on:
   pull_request:
     branches: [main]

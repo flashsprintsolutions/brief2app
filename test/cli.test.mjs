@@ -195,12 +195,6 @@ test('ci commands', (t) => {
   }
   assert.equal(cli(ROOT, ['ci', 'check-repository'], { GITHUB_REPOSITORY: 'someone/fork' }).code, 1);
   assert.equal(cli(ROOT, ['ci', 'check-repository'], { GITHUB_REPOSITORY: 'flashsprintsolutions/brief2app' }).code, 0);
-  const results = write(path.join(root, 'r.json'), JSON.stringify({ cases: [{ name: 'a', aggregates: { score: 0.5 } }, { name: 'b', aggregates: { score: 1 } }] }));
-  const base = write(path.join(root, 'b.json'), JSON.stringify({ cases: [{ name: 'a', score: 0.9 }, { name: 'b', score: 1 }] }));
-  const cmp = cli(ROOT, ['ci', 'compare-evals', '--results', results, '--baseline', base]);
-  assert.equal(cmp.code, 1);
-  assert.equal(cmp.json.regressions[0].case, 'a');
-  assert.equal(cli(ROOT, ['ci', 'compare-evals', '--results', results, '--baseline', path.join(root, 'none.json')]).code, 0);
   // git-based scans on a throwaway repo
   const g = (...a) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
   g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@example.com'); g('config', 'user.name', 't');

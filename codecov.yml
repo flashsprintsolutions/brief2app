@@ -12,5 +12,4 @@ comment:
   require_changes: true
 ignore:
   - "test/**"
-  - "evals/**"
   - "workflows/**"

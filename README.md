@@ -56,7 +56,7 @@ See [docs/ORG-SETUP.md](docs/ORG-SETUP.md) and [templates/org-config.example.yam
 - [docs/DECISIONS.md](docs/DECISIONS.md): open-question defaults and ADRs
 - [docs/DEVIATIONS.md](docs/DEVIATIONS.md): where the implementation differs from the spec
 - [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md): milestone → files → checks
-- [docs/CI.md](docs/CI.md): CI, evals, and the release pipeline
+- [docs/CI.md](docs/CI.md): CI and the release pipeline
 
 ## Develop
 
@@ -67,7 +67,6 @@ npm run lint
 npm run validate    # agent profiles + example artifacts against schemas
 claude plugin validate --strict .
 claude --plugin-dir .   # try it locally
-npm run evals && npm run evals:compare   # eval suite via your logged-in claude CLI (not run in CI)
 npm run e2e             # headless end-to-end smoke run
 ```
 

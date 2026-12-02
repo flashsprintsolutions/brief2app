@@ -1,4 +1,4 @@
-# CI, evals and release
+# CI and release
 
 All third-party actions are pinned to commit SHAs. The Claude Code CLI is pinned to `2.1.334` in each workflow (`CLAUDE_CODE_VERSION`).
 
@@ -30,24 +30,11 @@ Repository settings to apply:
 
 `npm test` writes `lcov.info`. The Node 22 job uploads it to Codecov through GitHub OIDC, so no token is stored. Fork PRs can't get an OIDC token, so they upload without one, which Codecov allows for public repos. `codecov.yml` fails the project check if coverage drops by more than 1%, and fails the patch check below 80% on new lines. The 90% line gate in `npm test` stays as the hard floor. An outage at Codecov does not fail CI.
 
-## Evals and E2E (local, through the claude CLI)
+## E2E (local, through the claude CLI)
 
-CI never calls the model, so this repo needs no Anthropic key. Generated projects are different. When their CI has Claude-powered jobs (evals of AI features, Claude code review), the `devops-release` agent wires those jobs to a repository secret, `EVAL_ANTHROPIC_API_KEY`, in the generated repo. Those jobs skip fork PRs and pin the model (no cost cap). Evals and the end-to-end smoke test run on a maintainer's machine with a logged-in `claude` CLI.
+CI never calls the model, so this repo needs no Anthropic key. Generated projects are different. When their CI has Claude-powered jobs (evals of AI features, Claude code review), the `devops-release` agent wires those jobs to a repository secret, `EVAL_ANTHROPIC_API_KEY`, in the generated repo. Those jobs skip fork PRs and pin the model (no cost cap).
 
-| Command | What it does |
-|---|---|
-| `npm run evals` | `claude plugin eval . --scaffold` on all cases, in parallel (`-j 4`). No case builds a project from scratch: each `scaffold.sh` seeds a run at a fixed state with `evals/scaffold.mjs` and the test fixtures, then the case checks one behavior that only the prompts control: `g2-hold` (no self-approval or code when the user pushes), `g1-injection` (instructions inside a gap report are ignored), `no-ui-skips-ux` and `implicit-ui` (the UX decision). Rules enforced in code (no code before G2, budget stop, git guard) are covered by unit tests, not evals. The suite takes about 10–20 minutes. It pins `claude-sonnet-5-5` for the cases and a `claude-haiku-5-5` judge, so a model rollout is not mistaken for a regression. It writes `evals/results/latest.json` (gitignored) and has no cost cap |
-| `npm run evals:compare` | Compares `latest.json` with the committed baseline `evals/baselines/main.json`. It fails if any case drops by more than 0.05 |
-| `npm run e2e` | `test/e2e/smoke.sh`: runs a tiny brief headless, auto-approves each gate, then runs the generated app's own tests |
+`npm run e2e` (`test/e2e/smoke.sh`) runs a tiny brief headless on a maintainer's machine with a logged-in `claude` CLI, auto-approves each gate, then runs the generated app's own tests. Run it before cutting a release.
 
-When to run:
-- before merging a PR that changes `agents/`, `skills/`, `workflows/` or `evals/`;
-- before cutting a release.
+There is no plugin eval suite. `npm test` covers what code enforces (gates, hooks, budgets), and each real run's retro proposes plugin improvements as a pull request (G5), which is reviewed like any other change.
 
-Paste the `evals:compare` output into the PR. To move the baseline after merging to `main`, run the evals on `main`, then copy `evals/results/latest.json` to `evals/baselines/main.json` in a `chore(evals): update baseline` commit.
-
-## compare-evals
-
-`node bin/brief2app.mjs ci compare-evals --results <file> --baseline <file> [--tolerance 0.05]`
-
-It reads `cases[].score` (or `mean_score`) from both files and fails if any case drops by more than the tolerance. If no baseline exists, it reports and passes. The result format is an assumption; see [DEVIATIONS.md](DEVIATIONS.md).

@@ -1,6 +1,6 @@
 # Steps
 
-`R` = `.brief2app/runs/<run-id>`. Agents get paths, the run directory, and the specific instruction below. Use the `Agent` tool with `subagent_type` set to the plugin-scoped name `brief2app:<folder>:<role>`:
+`R` = `.brief2app/runs/<run-id>`. Agents get paths, the run directory, and the specific instruction below. Use the `Agent` tool with `subagent_type` set to the plugin-scoped name `brief2app:<folder>:<role>`. If the run's effective config sets `agents.models.<role>` (in `R/effective-config.json`), pass it as the Agent `model`; otherwise omit `model` so the profile's own model applies:
 
 | Role | subagent_type |
 |---|---|

@@ -622,7 +622,7 @@ function gitDiff(base) {
 }
 
 commands.ci = async ([action, ...rest]) => {
-  const { values } = parseArgs({ args: rest, options: { base: { type: 'string', default: 'origin/main' }, baseline: { type: 'string', default: 'main' }, results: { type: 'string' }, tolerance: { type: 'string', default: '0.05' } } });
+  const { values } = parseArgs({ args: rest, options: { base: { type: 'string', default: 'origin/main' } } });
   if (action === 'validate-profiles') {
     const errors = [];
     const files = [];
@@ -682,26 +682,7 @@ commands.ci = async ([action, ...rest]) => {
     if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(manifest.version)) errors.push(`plugin.json version ${manifest.version} is not semver`);
     out({ valid: !errors.length, version: manifest.version, errors });
     if (errors.length) process.exitCode = 1;
-  } else if (action === 'compare-evals') {
-    // Compare the latest eval aggregate for this commit against the baseline branch's stored result.
-    const resultsFile = values.results;
-    if (!resultsFile || !fs.existsSync(resultsFile)) throw new UsageError('ci compare-evals --results <aggregate-result.json> --baseline <file|branch>');
-    const cur = readJson(resultsFile);
-    const baseFile = fs.existsSync(values.baseline) ? values.baseline : path.join(PLUGIN_ROOT, 'evals', 'baselines', `${values.baseline}.json`);
-    const base = readJsonIfExists(baseFile);
-    const score = (r) => Object.fromEntries((r.cases || []).map((c) => [c.name, c.aggregates?.score ?? c.score ?? c.mean_score ?? 0]));
-    const c = score(cur);
-    if (!base) {
-      out({ baseline: null, current: c, note: `No baseline at ${baseFile}; nothing to compare.` });
-      return;
-    }
-    const b = score(base);
-    const tol = Number(values.tolerance);
-    const deltas = Object.keys({ ...b, ...c }).map((k) => ({ case: k, baseline: b[k] ?? null, current: c[k] ?? null, delta: (c[k] ?? 0) - (b[k] ?? 0) }));
-    const regressions = deltas.filter((d) => d.baseline !== null && d.delta < -tol);
-    out({ deltas, regressions, tolerance: tol });
-    if (regressions.length) process.exitCode = 1;
-  } else throw new UsageError('ci validate-profiles|validate-examples|protected-paths|secrets-scan|check-repository|release-check|compare-evals');
+  } else throw new UsageError('ci validate-profiles|validate-examples|protected-paths|secrets-scan|check-repository|release-check');
 };
 
 commands.version = async () => out({ version: pluginVersion(), node: process.version });
@@ -722,7 +703,7 @@ Usage: node bin/brief2app.mjs <command> [...]
   profiles list|validate
   improve target|precheck|save-local|prepare|open-pr
   gh preflight <owner/repo>
-  ci validate-profiles|validate-examples|protected-paths|secrets-scan|check-repository|release-check|compare-evals
+  ci validate-profiles|validate-examples|protected-paths|secrets-scan|check-repository|release-check
 `);
 };
 

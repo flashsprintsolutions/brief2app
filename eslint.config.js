@@ -3,7 +3,7 @@ import globals from 'globals';
 
 export default [
   // workflows/ use the Workflow-tool dialect (top-level return); syntax-checked in test/workflows.test.mjs
-  { ignores: ['node_modules/', 'coverage/', 'evals/results/', 'workflows/'] },
+  { ignores: ['node_modules/', 'coverage/', 'workflows/'] },
   js.configs.recommended,
   {
     files: ['**/*.mjs', '**/*.js'],

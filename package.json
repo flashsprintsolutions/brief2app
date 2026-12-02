@@ -16,8 +16,6 @@
     "test:fast": "node --test 'test/**/*.test.mjs'",
     "lint": "eslint .",
     "validate": "node bin/brief2app.mjs ci validate-profiles && node bin/brief2app.mjs ci validate-examples",
-    "evals": "claude plugin eval . -j 4 --scaffold --ablation none --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 --trust-plugin --no-publish --allow-tools Bash Write Edit WebFetch --json evals/results/latest.json",
-    "evals:compare": "node bin/brief2app.mjs ci compare-evals --results evals/results/latest.json --baseline evals/baselines/main.json",
     "e2e": "test/e2e/smoke.sh"
   },
   "dependencies": {
