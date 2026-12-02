@@ -20,7 +20,7 @@ Repository settings to apply:
 
 1. Branch protection on `main`:
    - require the `ci-ok` (from `ci.yml`) and `gate` (from `improve-gate.yml`) checks. These are the published check names; the individual jobs report as `test (node 22)`, `test (node 24)`, `test (node 26)` and `plugin validate + install smoke`, which `ci-ok` aggregates;
-   - require review from code owners;
+   - require a pull request. Upstream requires no approvals (CodeRabbit reviews every PR); a team with several maintainers can add "require review from code owners";
    - disallow force pushes.
 2. Create the label `self-improvement`.
 3. Allow GitHub Actions to create pull requests (release-please needs this).

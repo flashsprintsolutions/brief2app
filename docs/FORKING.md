@@ -6,7 +6,7 @@ These steps take you from a fork to a working install.
 2. **Point the manifest at the fork.** In `.claude-plugin/plugin.json`, set `"repository": "https://github.com/acme/brief2app"` and `"homepage"`. CI (`ci check-repository`) fails until you do. This field is also where self-improvement PRs go.
 3. **Owners.** In `.github/CODEOWNERS`, replace `@yog27ray` with your maintainer and security teams.
 4. **Repo settings:**
-   - branch protection on `main`: required checks `ci-ok` and `gate` (see [CI.md](CI.md)), plus code-owner review;
+   - branch protection on `main`: required checks `ci-ok` and `gate` (see [CI.md](CI.md)), PRs required, and code-owner review if you have several maintainers;
    - label `self-improvement`;
    - "Allow GitHub Actions to create pull requests".
 5. **Evals.** These run locally with a logged-in `claude` CLI (`npm run evals`), so CI needs no Anthropic key. See [CI.md](CI.md).
