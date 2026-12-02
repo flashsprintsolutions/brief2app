@@ -78,7 +78,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           node "$GITHUB_WORKSPACE/bin/brief2app.mjs" config show --user-org-config "" > effective.json
-          node -e 'const e=require("./effective.json"); if (e.sources[0].layer!=="defaults"||!e.provenance["budgets.perRunUsdMax"]) process.exit(1); console.log(JSON.stringify(e.sources))'
+          node -e 'const e=require("./effective.json"); if (e.sources[0].layer!=="defaults"||!e.provenance["budgets.maxParallelDevelopers"]||e.config.budgets.perRunUsdMax!==undefined) process.exit(1); console.log(JSON.stringify(e.sources))'
 
   # Single stable required-check name for branch protection (matrix job names include the Node version).
   ci-ok:
