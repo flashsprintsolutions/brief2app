@@ -9,7 +9,7 @@ All paths relative to `.brief2app/runs/<run-id>/`. Schemas live in the plugin's 
 | persona-feedback | artifacts/persona-feedback-<smb\|midmarket\|enterprise>.json | persona-feedback.schema.json | client-* | brief |
 | gap-report | artifacts/gap-report.json | gap-report.schema.json | researcher, skeptic, CLI (normalize/apply) | brief |
 | requirements | artifacts/requirements.json | requirements.schema.json | product-manager, CLI (gaps apply) | gap-report |
-| ux-spec | artifacts/ux-spec.md | – | designer-ux | requirements |
+| ux-spec | artifacts/ux-spec.md (only when the brief has a UI) | – | designer-ux | requirements |
 | architecture | artifacts/architecture.json | architecture.schema.json | architect | requirements, effective-config |
 | adr | artifacts/adr-NNN.json | adr.schema.json | architect | architecture |
 | threat-model | artifacts/threat-model.md | – | security-reviewer | architecture |

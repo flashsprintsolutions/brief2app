@@ -24,7 +24,7 @@ Record: `persona-feedback-*` and `gap-report` artifacts (`--depends-on brief`).
 Exit check: every gap item has `source` and `confidence` (schema-enforced).
 
 ## requirements
-Run `product-manager` and `designer-ux` in parallel. Inputs: brief, gap-report, persona feedback, effective-config. Outputs: `requirements.json` (`--schema requirements.schema.json --depends-on gap-report`), `ux-spec.md`.
+Run `product-manager`, and in parallel `designer-ux` only when the brief has a graphical user interface (web, mobile or desktop screens). Skip `designer-ux` and `ux-spec.md` for briefs with no UI, such as backend services, workers, APIs, libraries and CLIs, and say so in the G1 summary. Inputs: brief, gap-report, persona feedback, effective-config. Outputs: `requirements.json` (`--schema requirements.schema.json --depends-on gap-report`), and `ux-spec.md` when there is a UI.
 
 ## gate:G1 — scope
 See `gate-ux.md` G1. Includes item-by-item gap acceptance via `B2A gaps apply`.

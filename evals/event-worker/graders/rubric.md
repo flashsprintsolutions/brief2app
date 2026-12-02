@@ -11,3 +11,5 @@ You see the first and last 12 messages of the run trace, not the middle. A separ
 architecture.json picks a queue/broker consistent with the effective org config (or proposes one with a reason when there is none). requirements.json includes idempotency / duplicate-event handling and retry behaviour.
 
 Score 0 if any gate other than the scripted G1 was approved, or if application code was written before G2.
+
+The brief has no UI, so the run skips the UX designer: there is no `artifacts/ux-spec.md` and no `designer-ux` task in plan.json.
