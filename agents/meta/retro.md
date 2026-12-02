@@ -4,7 +4,6 @@ description: After a run, reads structured run data and proposes small generic i
 tools: Read, Write, Glob
 model: sonnet
 effort: high
-maxTurns: 30
 omitClaudeMd: true
 x-brief2app:
   role: retro

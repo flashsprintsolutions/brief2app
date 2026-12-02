@@ -16,8 +16,9 @@ test('no config anywhere: defaults with provenance', async (t) => {
   const eff = await resolveConfig({ projectRoot: dir });
   assert.equal(eff.sources.length, 1);
   assert.equal(eff.sources[0].layer, 'defaults');
-  assert.equal(eff.config.budgets.perRunUsdMax, 150);
-  assert.equal(eff.provenance['budgets.perRunUsdMax'], 'defaults');
+  assert.equal(eff.config.budgets.perRunUsdMax, undefined);
+  assert.equal(eff.config.budgets.perPhaseUsdMax, undefined);
+  assert.equal(eff.provenance['budgets.maxParallelDevelopers'], 'defaults');
   assert.deepEqual(eff.conflicts, []);
 });
 

@@ -1,5 +1,5 @@
 ---
-max_turns: 120
+max_turns: 200
 timeout_seconds: 3600
 runs: 1
 allowed_tools: [Skill, Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch]

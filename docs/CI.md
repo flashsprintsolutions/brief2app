@@ -32,7 +32,7 @@ Repository settings to apply:
 
 ## Evals and E2E (local, through the claude CLI)
 
-CI never calls the model, so this repo needs no Anthropic key. Generated projects are different. When their CI has Claude-powered jobs (evals of AI features, Claude code review), the `devops-release` agent wires those jobs to a repository secret, `EVAL_ANTHROPIC_API_KEY`, in the generated repo. Those jobs skip fork PRs and pin the model and a cost cap. Evals and the end-to-end smoke test run on a maintainer's machine with a logged-in `claude` CLI.
+CI never calls the model, so this repo needs no Anthropic key. Generated projects are different. When their CI has Claude-powered jobs (evals of AI features, Claude code review), the `devops-release` agent wires those jobs to a repository secret, `EVAL_ANTHROPIC_API_KEY`, in the generated repo. Those jobs skip fork PRs and pin the model (no cost cap). Evals and the end-to-end smoke test run on a maintainer's machine with a logged-in `claude` CLI.
 
 | Command | What it does |
 |---|---|

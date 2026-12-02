@@ -4,7 +4,6 @@ description: Finds requirements the brief missed by scanning comparable products
 tools: WebSearch, WebFetch, Read, Write, Glob
 model: sonnet
 effort: high
-maxTurns: 40
 omitClaudeMd: true
 x-brief2app:
   role: researcher

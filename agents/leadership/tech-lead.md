@@ -4,7 +4,6 @@ description: Breaks approved requirements and architecture into a phased plan.js
 tools: Read, Write, Glob
 model: opus
 effort: high
-maxTurns: 30
 omitClaudeMd: true
 x-brief2app:
   role: tech-lead

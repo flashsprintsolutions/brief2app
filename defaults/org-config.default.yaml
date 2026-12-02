@@ -14,8 +14,8 @@ accessibility: { standard: "WCAG 2.2 AA" }
 observability: { tracing: opentelemetry, metrics: opentelemetry, logs: structured-json, logger: { node: logger4node } }
 agents:
   models: {}
-discovery: { maxItems: 25 }
-budgets: { perRunUsdMax: 150, perPhaseUsdMax: 40, maxParallelDevelopers: 4 }
+discovery: {}
+budgets: { maxParallelDevelopers: 4 }   # no USD caps by default; set perRunUsdMax/perPhaseUsdMax to opt in
 cache: { ttlMinutes: 60 }
 selfImprove:
   mode: on

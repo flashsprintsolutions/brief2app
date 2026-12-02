@@ -4,7 +4,6 @@ description: SMB customer persona. Answers the discovery questionnaire about a b
 tools: Read, Write
 model: sonnet
 effort: medium
-maxTurns: 10
 omitClaudeMd: true
 x-brief2app:
   role: client-smb

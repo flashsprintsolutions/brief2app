@@ -4,7 +4,6 @@ description: Implements one plan task in an isolated worktree on branch b2a/<run
 tools: Read, Edit, Write, Bash, Glob, Grep
 model: sonnet
 effort: high
-maxTurns: 80
 isolation: worktree
 x-brief2app:
   role: developer

@@ -4,7 +4,6 @@ description: Reviews a phase diff for correctness, maintainability and adherence
 tools: Read, Grep, Glob, Bash(git diff *), Bash(git log *), Write
 model: opus
 effort: high
-maxTurns: 40
 omitClaudeMd: true
 x-brief2app:
   role: code-reviewer

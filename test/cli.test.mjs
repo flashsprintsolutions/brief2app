@@ -148,7 +148,9 @@ test('budget: record, raise via approvals, status; plan batches; finish writes s
   toG2(ctx);
   ctx.b2a('approve', ctx.runId, '--gate', 'G2');
   ctx.b2a('budget', 'record', ctx.runId, '--role', 'developer', '--model', 'opus', '--in', '10000000', '--out', '6000000');
-  assert.equal(ctx.b2a('budget', 'status', ctx.runId).json.level, 'stop');
+  assert.equal(ctx.b2a('budget', 'status', ctx.runId).json.level, 'ok', 'no spend cap by default');
+  assert.equal(ctx.b2a('budget', 'raise', ctx.runId, '--run-usd', '100').code, 0);
+  assert.equal(ctx.b2a('budget', 'status', ctx.runId).json.level, 'stop', 'opt-in cap still enforced');
   assert.equal(ctx.b2a('budget', 'raise', ctx.runId, '--run-usd', '500', '--comment', 'ok').code, 0);
   assert.equal(ctx.b2a('budget', 'status', ctx.runId).json.level, 'ok');
   assert.ok(fs.readFileSync(path.join(ctx.R, 'approvals.jsonl'), 'utf8').includes('"BUDGET"'));
@@ -166,7 +168,8 @@ test('config: show with provenance, validate, init, migrate; profiles validate',
   const root = tmpProject(t);
   const show = cli(root, ['config', 'show']);
   assert.equal(show.code, 0);
-  assert.equal(show.json.provenance['budgets.perRunUsdMax'], 'defaults');
+  assert.equal(show.json.provenance['budgets.maxParallelDevelopers'], 'defaults');
+  assert.equal(show.json.config.budgets.perRunUsdMax, undefined);
   assert.equal(cli(root, ['config', 'init']).code, 0);
   assert.equal(cli(root, ['config', 'init']).code, 1);
   const v = cli(root, ['config', 'validate']);

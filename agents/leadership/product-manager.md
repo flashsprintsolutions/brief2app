@@ -4,7 +4,6 @@ description: Turns the brief, persona feedback and gap report into prioritised, 
 tools: Read, Write, Glob
 model: opus
 effort: high
-maxTurns: 30
 omitClaudeMd: true
 x-brief2app:
   role: product-manager

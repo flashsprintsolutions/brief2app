@@ -4,7 +4,6 @@ description: Merges task branches into the phase branch in dependency order, run
 tools: Bash, Read, Write
 model: sonnet
 effort: medium
-maxTurns: 60
 omitClaudeMd: true
 x-brief2app:
   role: integrator

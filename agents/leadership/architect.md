@@ -4,7 +4,6 @@ description: Produces architecture, ADRs and interface contracts from approved r
 tools: Read, Grep, Glob, Write, WebSearch
 model: opus
 effort: high
-maxTurns: 40
 omitClaudeMd: true
 x-brief2app:
   role: architect

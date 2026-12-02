@@ -9,8 +9,6 @@ MAX_ROUNDS=${MAX_ROUNDS:-8}
 rm -rf "$W" && mkdir -p "$W" && cd "$W"
 git init -q && git config user.email e2e@example.com && git config user.name e2e
 cp "$P/test/fixtures/brief.md" brief.md
-printf 'budgets:\n  perRunUsdMax: 20\n' > .brief2app-org.yaml
-mkdir -p .brief2app && mv .brief2app-org.yaml .brief2app/org-config.yaml
 B() { node "$P/bin/brief2app.mjs" "$@"; }
 C() { claude -p "$1" --plugin-dir "$P" --model "$MODEL" --permission-mode acceptEdits \
   --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Agent,Skill" --max-turns 200; }

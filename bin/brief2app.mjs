@@ -208,7 +208,7 @@ commands.gaps = async ([action, runId, ...rest]) => {
   const file = artifactPath(dir, 'gap-report.json');
   const report = assertValid('gap-report.schema.json', readJson(file), 'gap-report.json');
   if (action === 'normalize') {
-    const max = effectiveOf(dir)?.config?.discovery?.maxItems ?? 25;
+    const max = effectiveOf(dir)?.config?.discovery?.maxItems ?? Infinity;
     const { dropped, ...norm } = normalize(report, { maxItems: max });
     writeJson(file, assertValid('gap-report.schema.json', norm));
     st.recordArtifact(dir, 'gap-report', 'artifacts/gap-report.json', { dependsOn: ['brief'] });

@@ -4,7 +4,6 @@ description: Writes the UX spec — key flows, screens, empty/error/offline stat
 tools: Read, Write, Glob
 model: sonnet
 effort: medium
-maxTurns: 25
 omitClaudeMd: true
 x-brief2app:
   role: designer-ux

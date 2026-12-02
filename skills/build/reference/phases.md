@@ -19,7 +19,7 @@ Writes `R/artifacts/brief.json` and `R/effective-config.json`. Exit check: brief
 ## discovery
 Run the `gap-discovery` workflow with args `{runDir: R, checklists: [<plugin>/defaults/nfr-checklist.md, ...org checklists]}`. Org checklists: `extensions.checklists` from `effective-config.json` (fetch it with `B2A profiles list` first so it is cached).
 If workflows are unavailable, run the same agents yourself: `client-smb`, `client-midmarket`, `client-enterprise` in parallel (one message, three `Agent` calls), then `researcher`, then `skeptic`.
-Then: `B2A gaps normalize <run-id>` (dedupe, rank, cap at `discovery.maxItems`, label evidence-less items `unverified`, never promote to `must`).
+Then: `B2A gaps normalize <run-id>` (dedupe, rank, cap at `discovery.maxItems` only if the org set one, label evidence-less items `unverified`, never promote to `must`).
 Record: `persona-feedback-*` and `gap-report` artifacts (`--depends-on brief`).
 Exit check: every gap item has `source` and `confidence` (schema-enforced).
 

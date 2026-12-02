@@ -4,7 +4,6 @@ description: Adversarially verifies gap-report items — relevance to the brief 
 tools: WebFetch, Read, Write
 model: sonnet
 effort: high
-maxTurns: 30
 omitClaudeMd: true
 x-brief2app:
   role: skeptic

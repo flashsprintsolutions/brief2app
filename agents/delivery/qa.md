@@ -4,7 +4,6 @@ description: Verifies a phase against its exit criteria by running tests, lint, 
 tools: Bash, Read, Write, Edit, Glob, Grep
 model: sonnet
 effort: high
-maxTurns: 60
 x-brief2app:
   role: qa
   tier: delivery

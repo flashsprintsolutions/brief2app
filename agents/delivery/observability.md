@@ -4,7 +4,6 @@ description: Decides where OpenTelemetry metrics, traces and logs are needed and
 tools: Read, Write, Edit, Glob, Grep, Bash
 model: sonnet
 effort: medium
-maxTurns: 40
 x-brief2app:
   role: observability
   tier: delivery

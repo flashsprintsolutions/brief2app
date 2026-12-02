@@ -4,7 +4,6 @@ description: Mid-market customer persona. Answers the discovery questionnaire ab
 tools: Read, Write
 model: sonnet
 effort: medium
-maxTurns: 10
 omitClaudeMd: true
 x-brief2app:
   role: client-midmarket

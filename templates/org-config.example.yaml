@@ -36,8 +36,8 @@ accessibility: { standard: "WCAG 2.2 AA" }
 observability: { tracing: opentelemetry, metrics: opentelemetry, logs: structured-json, logger: { node: logger4node } }
 agents:
   models: { developer: sonnet, architect: opus }
-discovery: { maxItems: 25 }
-budgets: { perRunUsdMax: 150, perPhaseUsdMax: 40, maxParallelDevelopers: 4 }
+# discovery: { maxItems: 50 }   # optional; default keeps every gap
+budgets: { maxParallelDevelopers: 4 }   # optional caps: perRunUsdMax, perPhaseUsdMax (unset = unlimited)
 selfImprove:
   mode: on        # off | local | on
   target: auto    # auto | github:owner/repo

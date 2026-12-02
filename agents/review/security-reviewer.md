@@ -4,7 +4,6 @@ description: Writes the threat model during Architecture and reviews each phase 
 tools: Read, Grep, Glob, Bash, Write
 model: opus
 effort: high
-maxTurns: 40
 omitClaudeMd: true
 x-brief2app:
   role: security-reviewer

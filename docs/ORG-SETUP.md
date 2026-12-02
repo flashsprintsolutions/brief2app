@@ -60,11 +60,15 @@ Profiles must keep the `x-brief2app` block (role, tier, inputs, outputs). Check 
 
 ## 5. Budgets
 
-`budgets.perRunUsdMax`, `perPhaseUsdMax` and `maxParallelDevelopers` control spend:
+By default a run has **no spend cap**: brief2app aims for a production-grade build with full research, so the ledger tracks and reports cost (`/brief2app:status`) but never stops the run. Agents have no turn caps, and discovery keeps every gap.
+
+To opt in to limits, set `budgets.perRunUsdMax` and/or `perPhaseUsdMax` (and `discovery.maxItems` to cap the gap list):
 
 - At 80% of a budget, the run warns.
 - At 100%, the run moves to `blocked: budget` and new subagents are denied.
 - `/brief2app:approve` or `brief2app budget raise <run> --run-usd N` raises the limit, and the raise is logged as a BUDGET approval.
+
+`maxParallelDevelopers` (default 4) limits concurrency, not spend.
 
 ## 6. Auto-update and pinning
 
