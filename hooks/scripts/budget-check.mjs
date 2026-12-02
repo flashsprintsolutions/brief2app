@@ -8,9 +8,11 @@ import { runHook, isMain, projectRootOf, activeRun, readJsonSafe, hookLog } from
 import { record, check, usageFromTranscript } from '../../lib/budget.mjs';
 import { writeJson } from '../../lib/fsutil.mjs';
 
-function seenIds(runDir) {
+/** ledger-seen.json: {messageId: usage counted}. Legacy format (array of ids) migrates on read. */
+function seenUsage(runDir) {
   const f = path.join(runDir, 'ledger-seen.json');
-  return { file: f, set: new Set(readJsonSafe(f) || []) };
+  const raw = readJsonSafe(f) || {};
+  return { file: f, map: Array.isArray(raw) ? Object.fromEntries(raw.map((id) => [id, null])) : raw };
 }
 
 export function decide(input, { env = process.env } = {}) {
@@ -24,12 +26,14 @@ export function decide(input, { env = process.env } = {}) {
   const role = isSub ? String(input.agent_type || 'subagent').split(':').pop() : 'orchestrator';
 
   if (transcript && fs.existsSync(transcript)) {
-    const seen = seenIds(run.dir);
-    const { byModel, ids } = usageFromTranscript(fs.readFileSync(transcript, 'utf8'), seen.set);
+    const seen = seenUsage(run.dir);
+    const { byModel, seenByModel } = usageFromTranscript(fs.readFileSync(transcript, 'utf8'), seen.map);
+    // Checkpoint after each ledger append: a failed append leaves its ids uncounted (retried next time).
     for (const [model, t] of Object.entries(byModel)) {
       record(run.dir, { role, model, ...t, ...(state.currentPhase ? { phase: state.currentPhase } : {}), ...(input.agent_id ? { agentId: input.agent_id } : {}) });
+      Object.assign(seen.map, seenByModel[model]);
+      writeJson(seen.file, seen.map);
     }
-    if (ids.length) writeJson(seen.file, [...seen.set]);
   }
 
   const result = check(run.dir, { budgets: effective?.config?.budgets, overrides: state.budgetOverrides, phase: state.currentPhase });

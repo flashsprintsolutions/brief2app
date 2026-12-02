@@ -33,6 +33,8 @@ Write `artifacts/architecture.json` and one `artifacts/adr-NNN.json` per signifi
 - `nfrCoverage` maps every `NFR-nnn` id to how the design satisfies it.
 - `dependencies` lists every third-party package you expect with its SPDX `license`. No package on `licensing.denylist`. The policy hook blocks installing anything else when frameworks are locked.
 - Keep components few. A modular monolith beats microservices unless an NFR demands otherwise.
+- **UI stack:** for apps with a UI, choose one accessible component library, or a headless library plus design tokens, with theming support (light and dark). The `designer-ux` spec builds on it. Set frontend performance budgets (LCP < 2.5 s, INP < 200 ms, CLS < 0.1) as NFR coverage.
+- **Observability:** copy the stack from `observability` in the effective config. The default is OpenTelemetry for traces and metrics; Node.js logs use `logger.node`, default `logger4node`. The `observability` agent turns this into a spec after you finish, so name every component and external dependency clearly.
 
 ## Contract
 

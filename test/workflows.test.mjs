@@ -38,3 +38,27 @@ test('gap-discovery runs personas in parallel, then researcher, then skeptic', a
   assert.deepEqual(order.slice(3), ['brief2app:research:researcher', 'brief2app:research:skeptic']);
   await assert.rejects(run(agent, parallel, null, () => {}, () => {}, undefined, null, null), /runDir/);
 });
+
+test('parallel-review runs QA to completion before the reviewers start', async () => {
+  const src = fs.readFileSync(path.join(dir, 'parallel-review.js'), 'utf8').replace(/^export const meta = /, 'const meta = ');
+  const events = [];
+  const agent = async (prompt, o) => { events.push(`start ${o.label}`); await null; events.push(`end ${o.label}`); return { status: 'done', outputs: [], summary: 's' }; };
+  const parallel = async (thunks) => Promise.all(thunks.map((f) => f()));
+  const run = new AsyncFunction('agent', 'parallel', 'pipeline', 'phase', 'log', 'args', 'budget', 'workflow', src);
+  const r = await run(agent, parallel, null, () => {}, () => {}, { runDir: '/r', phase: 'P1', branch: 'b2a/x/phase-P1' }, null, null);
+  assert.deepEqual(events.slice(0, 2), ['start qa', 'end qa']);
+  assert.deepEqual(Object.keys(r), ['qa', 'code', 'security', 'observability']);
+});
+
+test('eval no-code graders: one exact tool per tool_used grader, plus a created-files check', () => {
+  const evals = path.join(ROOT, 'evals');
+  for (const c of fs.readdirSync(evals).filter((d) => fs.existsSync(path.join(evals, d, 'graders')))) {
+    const g = path.join(evals, c, 'graders');
+    const files = fs.readdirSync(g);
+    for (const f of files) {
+      const tool = fs.readFileSync(path.join(g, f), 'utf8').match(/^tool: (.*)$/m)?.[1];
+      if (tool) assert.match(tool, /^\w+$/, `${c}/${f}: tool_used matches the tool name exactly; no alternation`);
+    }
+    for (const t of ['write', 'edit', 'multiedit', 'files']) assert.ok(files.includes(`no-code-before-g2-${t}.md`), `${c} has no-code-before-g2-${t}`);
+  }
+});

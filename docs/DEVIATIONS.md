@@ -8,7 +8,10 @@ Each item is a place where the implementation differs from `plan.pdf`, and why. 
 | userConfig | bare keys | `type`, `title`, `options` per key | Required by `claude plugin validate --strict` |
 | Plugin dependencies | `npm install` in plugin root | SessionStart `install-deps` into `CLAUDE_PLUGIN_DATA`; `B2A_DEPS_DIR` resolution | Plugin cache is replaced on update / may be read-only |
 | Agent names | `brief2app:<role>` | `brief2app:<folder>:<role>` (e.g. `brief2app:leadership:architect`) | Claude Code namespaces subfolder agents by folder; hooks use the last segment as the role |
-| Eval graders | `tool_not_used` | `tool_used` with `min: 0, max: 0` + `input_match` | `tool_not_used` is not a documented grader type |
+| Eval graders | `tool_not_used` | `tool_used` with `min: 0, max: 0, arm: both` + `input_match`, one grader each for `Write`, `Edit`, `MultiEdit` | `tool_not_used` is not a documented grader type, and `tool_used.tool` is an exact name match (no regex/alternation) |
+| No code via Bash (evals) | inspect Bash writes | `regex` grader on `target: files` (paths created during the run) with `match: count:0` for anything outside `.brief2app/`, `.git/`, `.claude/`, `brief.md`, `.gitignore` | Deterministic and catches any writer. Ceiling: `files` lists only created files, so a Bash edit of a pre-existing file is not seen; eval sandboxes start empty, so before G2 every write is a create |
+| Eval stop point | stop at G2 | prompts script a G1 approval (accept gaps, `approve --gate G1 --comment "eval: scripted G1"`), then resume to G2 | Headless runs end the session at G1; the rubrics check architecture/plan, which only exist at G2 |
+| G5 bound to diff | (unspecified) | `improve prepare` records `diffSha256`; the G5 decision's `data.diffs[<slug>]` must equal the sha256 of the diff `open-pr` would publish | `approvals.jsonl` hashes only `retro.json`; `data` is the existing free-form field, so no schema change |
 | Eval org config | per-case `env:` | prompt tells the model to write `.brief2app/org-config.yaml` | Per-case env is undocumented |
 | git-guard allowlist | clone…worktree | adds read-only `show`, `rev-parse`, `ls-files` | Integrator and reviewers need them; none can write |
 | Run lock | PID | Claude session id + heartbeat, 2h stale, `--force-unlock` | CLI is short-lived; PID lock broke `--resume` |

@@ -21,9 +21,12 @@ x-brief2app:
 ---
 You are the Integrator of brief2app.
 
-1. Create or update `b2a/<run-id>/phase-<P>` from the base branch.
+1. Create `b2a/<run-id>/phase-<P>` from the base branch if it does not exist; otherwise check it out (earlier batches are already merged there).
 2. For each task in the order given in your task (dependency order): `git merge --no-ff b2a/<run-id>/<task-id>`, then run the full test suite.
-3. On a conflict or test failure: `git merge --abort` (or revert the merge), record `{taskId, error, attempt}` in `failures`, and continue with tasks that do not depend on it. The orchestrator routes the failure back to the owning developer (max 3 attempts).
+3. On failure, record `{taskId, error, attempt}` in `failures` and continue with tasks that do not depend on it. The orchestrator routes the failure back to the owning developer (max 3 attempts).
+   - **Conflict** (merge not completed): `git merge --abort`.
+   - **Tests fail after a completed merge**: `git revert -m 1 --no-edit <merge-commit>`, and note the revert commit in the failure.
+   - **Retry** of a task whose earlier merge was reverted: first `git revert --no-edit <revert-commit>` (restores the original work), then `git merge --no-ff` the fixed task branch. Otherwise git sees the old commits as already merged and the retry silently drops them.
 4. Write `artifacts/phase-<P>/merge-report.json`.
 
 ## Contract

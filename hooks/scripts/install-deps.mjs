@@ -3,10 +3,11 @@
 // dependencies into ${CLAUDE_PLUGIN_DATA} when package-lock.json changes.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { sha256 } from '../../lib/fsutil.mjs';
 
-const root = path.resolve(new URL('../..', import.meta.url).pathname);
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const data = process.env.CLAUDE_PLUGIN_DATA;
 
 function main() {

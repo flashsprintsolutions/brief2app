@@ -7,7 +7,7 @@
 | product-manager, architect, tech-lead | `brief2app:leadership:<role>` |
 | client-smb, client-midmarket, client-enterprise | `brief2app:customers:<role>` |
 | researcher, skeptic | `brief2app:research:<role>` |
-| designer-ux, developer, integrator, qa, devops-release | `brief2app:delivery:<role>` |
+| designer-ux, developer, integrator, qa, devops-release, observability | `brief2app:delivery:<role>` |
 | code-reviewer, security-reviewer | `brief2app:review:<role>` |
 | retro | `brief2app:meta:retro` |
 
@@ -30,7 +30,7 @@ Run `product-manager` and `designer-ux` in parallel. Inputs: brief, gap-report, 
 See `gate-ux.md` G1. Includes item-by-item gap acceptance via `B2A gaps apply`.
 
 ## architecture
-Run `architect`, then `security-reviewer` in *architecture mode* (threat model). Outputs: `architecture.json` (`--schema architecture.schema.json --depends-on requirements,effective-config`), `adr-*.json`, `threat-model.md`.
+Run `architect`, then in one message `security-reviewer` in *architecture mode* (threat model) and `observability` in *spec mode*. Outputs: `architecture.json` (`--schema architecture.schema.json --depends-on requirements,effective-config`), `adr-*.json`, `threat-model.md`, `observability-spec.md` (`--depends-on architecture`).
 Policy check: every `stack` entry whose key is in `config.locked` must match the effective config value; every dependency licence must not be on `licensing.denylist`. If either fails, send the architect the violations and re-run (max 2 times), then block.
 
 ## plan
@@ -41,10 +41,10 @@ See `gate-ux.md` G2. Nothing is built before this approval.
 
 ## build:<P>
 1. `B2A plan batches <run-id> <P>` → batches of task ids that can run in parallel (deps satisfied, disjoint `filesOwned`, capped by `maxParallelDevelopers`).
-2. For each batch, launch one `developer` per task **in a single message** (parallel). Each prompt: run id, task id, phase id, `R` paths, the task's `filesOwned`, and whether the project has a git remote. Developers run in worktrees on `b2a/<run-id>/<task-id>`.
-3. After all batches: `integrator` with the task ids in dependency order. For each failure in `merge-report.json`, re-invoke the owning developer with the error (max 3 attempts per task); then re-run the integrator. After 3 failed attempts, block for the human.
-4. Run the `parallel-review` workflow with `{runDir: R, phase: P, base: <default branch>, branch: b2a/<run-id>/phase-<P>}` (or run `qa`, `code-reviewer`, `security-reviewer` in parallel yourself).
-5. Blocking findings or failed QA → send them to developers as new fix tasks on the phase branch, then re-run step 4. Max 3 rounds, then block.
+2. Batches run **one after another**. For each batch, launch one `developer` per task **in a single message** (parallel). Each prompt: run id, task id, phase id, the **absolute** run directory (`<project>/.brief2app/runs/<run-id>`) and artifact paths, the task's `filesOwned`, the **start branch** (`b2a/<run-id>/phase-<P>` once it exists, else the default branch), and whether the project has a git remote. Developers run in worktrees and branch `b2a/<run-id>/<task-id>` from the start branch.
+3. After each batch: `integrator` with that batch's task ids in dependency order, merging into `b2a/<run-id>/phase-<P>`. For each failure in `merge-report.json`, re-invoke the owning developer with the error (max 3 attempts per task); then re-run the integrator. After 3 failed attempts, block for the human. Only start the next batch once every prerequisite of its tasks is merged, so dependent tasks branch from a phase branch that already contains their prerequisites.
+4. Run the `parallel-review` workflow with `{runDir: R, phase: P, base: <default branch>, branch: b2a/<run-id>/phase-<P>}`. It runs `qa` first (QA commits any tests it adds), then `code-reviewer`, `security-reviewer` and `observability` (review mode) in parallel on that revision. Without workflows, do the same yourself: `qa`, then the three reviewers in one message.
+5. Blocking findings or failed QA → send them to developers as new fix tasks on the phase branch, then re-run step 4 (so reviews always cover the final revision, including QA's edits). Max 3 rounds, then block.
 Exit check: `qa-report.json` passed, no blocking findings.
 
 ## demo:<P>

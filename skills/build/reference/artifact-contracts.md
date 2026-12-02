@@ -13,11 +13,12 @@ All paths relative to `.brief2app/runs/<run-id>/`. Schemas live in the plugin's 
 | architecture | artifacts/architecture.json | architecture.schema.json | architect | requirements, effective-config |
 | adr | artifacts/adr-NNN.json | adr.schema.json | architect | architecture |
 | threat-model | artifacts/threat-model.md | – | security-reviewer | architecture |
+| observability-spec | artifacts/observability-spec.md | – | observability | architecture |
 | plan | artifacts/plan.json + plan.md | plan.schema.json | tech-lead, CLI (render) | requirements, architecture |
 | task-result | artifacts/phase-<P>/task-result-<T>.json | task-result.schema.json | developer | plan |
 | merge-report | artifacts/phase-<P>/merge-report.json | merge-report.schema.json | integrator | task-result |
 | qa-report | artifacts/phase-<P>/qa-report.json | qa-report.schema.json | qa | merge-report |
-| review-findings | artifacts/phase-<P>/review-findings-<reviewer>.json | review-findings.schema.json | code-reviewer, security-reviewer | merge-report |
+| review-findings | artifacts/phase-<P>/review-findings-<reviewer>.json | review-findings.schema.json | code-reviewer, security-reviewer, observability | merge-report |
 | phase-report | artifacts/phase-<P>/phase-report.md | – | devops-release | qa-report |
 | release-record | artifacts/release-record.json | release-record.schema.json | devops-release | all G3 |
 | retro | artifacts/retro.json | retro.schema.json | retro | run data |

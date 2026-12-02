@@ -6,12 +6,13 @@
 // Fails closed on error.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runHook, isMain, projectRootOf, activeRun, readJsonSafe, allow, deny, hookLog } from './_hook.mjs';
 import { segments, stripPrefix, redirections, SHELL_WRAPPERS } from './shell-parse.mjs';
 import { isApproved } from '../../lib/approvals.mjs';
 import { isInside } from '../../lib/fsutil.mjs';
 import { findSecrets } from '../../lib/redact.mjs';
-import { totals } from '../../lib/budget.mjs';
+import { check } from '../../lib/budget.mjs';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
@@ -26,6 +27,21 @@ const READONLY_CMDS = new Set([
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false',
   'which', 'stat', 'file', 'diff', 'sort', 'uniq', 'jq', 'tree', 'date', 'basename', 'dirname', 'realpath', 'du',
 ]);
+// Options that make an allowlisted command write files or run programs (fail closed: clustered short flags too).
+const READONLY_WRITE_OPTS = {
+  sort: /^-[^-]*o|^--(output|compress-program)/,
+  find: /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/,
+  date: /^-[^-I]*s|^--set/,
+  tree: /^-[^-]*o|^--output/,
+  file: /^-[^-]*C|^--compile/,
+  rg: /^--pre(=|$)/,
+};
+export function readonlyWrites(seg) {
+  const cmd = path.basename(seg[0]);
+  const args = seg.slice(1);
+  if (cmd === 'uniq' && args.filter((a) => !a.startsWith('-')).length > 1) return true; // uniq in out
+  return args.some((a) => /^--output(=|$)/.test(a) || READONLY_WRITE_OPTS[cmd]?.test(a));
+}
 const READONLY_GIT = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'branch', 'remote', 'config']);
 
 const INSTALL_RES = [
@@ -102,6 +118,7 @@ function bashWritesBeforeG2(command, ctx) {
     if (!seg.length) continue;
     for (const t of redirections(seg)) {
       if (t === '/dev/null') continue;
+      if (!t || /[$`~*?[]/.test(t)) return `shell redirection to an unresolvable target "${t}" before the plan is approved (G2)`;
       const abs = path.resolve(ctx.cwd, t);
       if (!isInside(ctx.b2aDir, abs)) return `shell redirection to ${t} before the plan is approved (G2)`;
     }
@@ -114,14 +131,16 @@ function bashWritesBeforeG2(command, ctx) {
       if (seg.includes('remote') && seg.some((a) => ['add', 'remove', 'rm', 'set-url', 'rename'].includes(a))) return 'git remote modification before G2';
       continue;
     }
-    if (cmd === 'find' && seg.some((a) => ['-exec', '-execdir', '-delete', '-ok', '-fprint'].includes(a))) return 'find with -exec/-delete before G2';
-    if (READONLY_CMDS.has(cmd)) continue;
+    if (READONLY_CMDS.has(cmd)) {
+      if (readonlyWrites(seg)) return `"${seg.join(' ')}" can write files or run programs and is not allowed before the plan is approved (G2)`;
+      continue;
+    }
     return `command "${cmd}" can modify files and is not allowed before the plan is approved (G2); only read-only commands and the brief2app CLI may run`;
   }
   return null;
 }
 
-export function decide(input, { env = process.env, pluginRoot = path.resolve(new URL('../..', import.meta.url).pathname) } = {}) {
+export function decide(input, { env = process.env, pluginRoot = fileURLToPath(new URL('../..', import.meta.url)) } = {}) {
   const projectRoot = projectRootOf(input, env);
   const run = activeRun(projectRoot);
   if (!run) return allow();
@@ -144,11 +163,9 @@ export function decide(input, { env = process.env, pluginRoot = path.resolve(new
   if (tool === 'Agent' || tool === 'Task') {
     const budgets = effective?.config?.budgets || {};
     const overrides = state.budgetOverrides || {};
-    const limit = overrides.perRunUsdMax ?? budgets.perRunUsdMax;
-    if (limit) {
-      const spent = totals(run.dir).usd;
-      if (spent >= limit) return blocked(`run budget exhausted ($${spent.toFixed(2)} of $${limit}); run is blocked: budget. Raise it with: brief2app budget raise ${run.runId}`);
-    }
+    // run and current-phase limits (overrides win), recomputed on every call so a raise unblocks
+    const b = check(run.dir, { budgets, overrides, phase: state.currentPhase });
+    if (b.level === 'stop') return blocked(`${b.messages.filter((m) => /exhausted/.test(m)).join('; ')}; run is blocked: budget. Raise it with: brief2app budget raise ${run.runId}`);
     return allow();
   }
 

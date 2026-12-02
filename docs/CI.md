@@ -6,7 +6,7 @@ All third-party actions are pinned to commit SHAs. The Claude Code CLI is pinned
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | push to main, PRs, manual | **test**: Node 22/24/26 matrix, lint, tests with a 90% line-coverage gate, profile and example validation. **plugin**: `claude plugin validate --strict`, release metadata check, fork `repository` check, `claude plugin tag --dry-run`, install from the local marketplace, and `config show` with no org config |
+| `ci.yml` | push to main, PRs, manual | **test**: Node 22/24/26 matrix, lint, tests with a 90% line-coverage gate, profile and example validation. **plugin** (check `plugin validate + install smoke`): `claude plugin validate --strict`, release metadata check, fork `repository` check, `claude plugin tag --dry-run`, install from the local marketplace, and `config show` with no org config. **ci-ok**: passes only if every `test (node N)` job and `plugin` passed; this is the one name to require |
 | `improve-gate.yml` | PRs to main, manual with a PR number | **gate**: tests, strict validate, profiles, protected paths (fails self-improvement PRs, i.e. those labelled `self-improvement`), secrets scan of added lines. **evals**: same-repo PRs labelled `run-evals`, or manual dispatch only; compares the results with the latest nightly baseline |
 | `nightly.yml` | 02:17 UTC daily, manual | **evals** on main, uploaded as artifact `eval-results-main` (the baseline). **e2e-smoke**: `test/e2e/smoke.sh` runs a tiny brief headless, auto-approves each gate, then runs the generated app's own tests |
 | `release.yml` | push to main | release-please opens or updates a release PR. Merging it bumps `.claude-plugin/plugin.json` `version` and `CHANGELOG.md`, tags `brief2app--v<semver>`, verifies the tag with `claude plugin tag --dry-run`, and attests `plugin.json` provenance |
@@ -21,7 +21,7 @@ All third-party actions are pinned to commit SHAs. The Claude Code CLI is pinned
 Repository settings to apply:
 
 1. Branch protection on `main`:
-   - require the `test`, `plugin` and `gate` checks;
+   - require the `ci-ok` (from `ci.yml`) and `gate` (from `improve-gate.yml`) checks. These are the published check names; the individual jobs report as `test (node 22)`, `test (node 24)`, `test (node 26)` and `plugin validate + install smoke`, which `ci-ok` aggregates;
    - require review from code owners;
    - disallow force pushes.
 2. Create the labels `self-improvement` and `run-evals`.

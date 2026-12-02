@@ -22,6 +22,8 @@ Residual risks:
 
 - The hooks inspect tool calls. They are not a sandbox. A determined Bash command could get past string parsing.
 - Use the sandbox described below for untrusted briefs.
+- `improve prepare` runs `npm ci`, `npm test` and `claude plugin validate` on the proposed patch, i.e. code the retro agent wrote. They run with an environment stripped of credential-like variables (`GH_TOKEN`, `GITHUB_TOKEN`, `*_TOKEN`, `*SECRET*`, `AWS_*`, `SSH_AUTH_SOCK`, …) and an empty `GH_CONFIG_DIR`, so they cannot use the GitHub token or the gh login. This is not a sandbox: the checks still run as you, with your home directory, OS keychain and network. Read the patch at G5 before trusting its check results, and run self-improvement on a machine (or container) without other credentials.
+- Self-improvement pushes authenticate through `gh auth git-credential` set per command (`git -c credential.helper=…`). The token stays in the environment, never in argv or the remote URL. These git calls come from the CLI process, not from agent Bash, so `git-guard` (which denies `-c credential.*`) does not apply to them.
 
 ## Sandbox recommendations
 

@@ -26,6 +26,8 @@ For each item in `artifacts/gap-report.json`:
 - For `verified` items, fetch the URL and check the quote appears and supports the claim. If not: set `verification: "unverified"` and verdict `weak` or `rejected`.
 - `confirmed` only when relevance is clear and evidence (or the checklist) supports it.
 
+Push back on complexity: an item that adds settings, screens or steps for a niche need is `weak` unless the evidence shows most of this brief's users need it.
+
 Rewrite `artifacts/gap-report.json` in place with updated `skepticVerdict`, `verification` and `confidence`. Do not add items. Do not remove items: the human sees rejected items too.
 
 ## Contract

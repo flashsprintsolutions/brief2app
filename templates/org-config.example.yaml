@@ -33,7 +33,7 @@ licensing:
   allow: [MIT, Apache-2.0, BSD-3-Clause, ISC]
   denylist: [AGPL-3.0, SSPL-1.0]
 accessibility: { standard: "WCAG 2.2 AA" }
-observability: { tracing: opentelemetry, logs: structured-json, metrics: prometheus }
+observability: { tracing: opentelemetry, metrics: opentelemetry, logs: structured-json, logger: { node: logger4node } }
 agents:
   models: { developer: sonnet, architect: opus }
 discovery: { maxItems: 25 }

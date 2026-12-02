@@ -6,7 +6,7 @@ import { tmpProject, write, fakeFetch } from './helpers.mjs';
 import {
   resolveConfig, parseRef, findOrgSource, mergeLayers, migrate, ConfigError, loadRefText, MAX_BYTES, managedDir,
 } from '../lib/resolve-config.mjs';
-import { sha256 } from '../lib/fsutil.mjs';
+import { sha256, atomicWrite, appendJsonl, isInside } from '../lib/fsutil.mjs';
 
 const ORG = 'schemaVersion: 1\norg: acme\nlocked: [auth.provider]\nauth: { provider: auth0 }\nbudgets: { perRunUsdMax: 99 }\n';
 const noCreds = () => ({ source: 'none', canCreatePr: false });
@@ -115,11 +115,12 @@ test('requireOrgConfig from a previously cached config fails closed later', asyn
   const dir = tmpProject(t);
   const url = 'https://cfg.example.com/org.yaml';
   await resolveConfig({ projectRoot: dir, flag: url, fetchImpl: fakeFetch({ [url]: { body: `${ORG}requireOrgConfig: true\n` } }), creds: noCreds });
-  fs.rmSync(path.join(process.env.B2A_CACHE_DIR), { recursive: true, force: true, filter: () => true });
-  fs.mkdirSync(process.env.B2A_CACHE_DIR, { recursive: true });
-  // body/meta gone but the require marker is part of the cache dir too; simulate marker survival:
-  fs.writeFileSync(path.join(process.env.B2A_CACHE_DIR, `${sha256(url)}.require`), '1');
+  const base = path.join(process.env.B2A_CACHE_DIR, sha256(url));
+  assert.ok(fs.existsSync(`${base}.require`), 'resolver writes the marker');
+  fs.rmSync(`${base}.body`);
+  fs.rmSync(`${base}.json`);
   await assert.rejects(resolveConfig({ projectRoot: dir, flag: url, fetchImpl: fakeFetch({}), creds: noCreds }), /requireOrgConfig/);
+  assert.ok(fs.existsSync(`${base}.require`));
 });
 
 test('requireOrgConfig in managed config with no source fails closed', async (t) => {
@@ -246,4 +247,80 @@ test('migrate', () => {
   assert.equal(migrate({ schemaVersion: 1 }).changed, false);
   assert.equal(migrate({ org: 'x' }).config.schemaVersion, 1);
   assert.throws(() => migrate({ schemaVersion: 9 }), /newer/);
+});
+
+test('atomicWrite/appendJsonl write the full payload despite short writes', (t) => {
+  const dir = tmpProject(t);
+  const orig = fs.writeSync;
+  fs.writeSync = (fd, buf, off = 0, len = buf.length - off, ...rest) => orig(fd, buf, off, Math.min(len, 3), ...rest);
+  t.after(() => { fs.writeSync = orig; });
+  const big = 'x'.repeat(100);
+  atomicWrite(path.join(dir, 'a.txt'), big);
+  appendJsonl(path.join(dir, 'b.jsonl'), { big });
+  fs.writeSync = orig;
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), big);
+  assert.equal(fs.readFileSync(path.join(dir, 'b.jsonl'), 'utf8'), `${JSON.stringify({ big })}\n`);
+});
+
+test('isInside: lexical and symlink escapes rejected, normal and missing paths allowed', (t) => {
+  const dir = tmpProject(t);
+  const inner = path.join(dir, '.brief2app');
+  const outside = path.join(dir, 'outside');
+  fs.mkdirSync(inner);
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(inner, 'link'));
+  fs.symlinkSync(path.join(outside, 'gone'), path.join(inner, 'dangling'));
+  assert.ok(isInside(inner, path.join(inner, 'runs', 'new', 'x.json')));
+  assert.ok(isInside(inner, inner));
+  assert.equal(isInside(inner, path.join(inner, '..', 'x')), false);
+  assert.equal(isInside(inner, path.join(inner, 'link', 'x.json')), false);
+  assert.equal(isInside(inner, path.join(inner, 'dangling')), false);
+});
+
+test('BRIEF2APP_ORG_CONFIG_AUTH is sent only to the top-level org-config host', async (t) => {
+  const dir = tmpProject(t);
+  const top = 'https://cfg.example.com/org.yaml';
+  const same = 'https://cfg.example.com/base.yaml';
+  const other = 'https://other.example.net/base.yaml';
+  const env = { BRIEF2APP_ORG_CONFIG_AUTH: 'Bearer abc' };
+  const f = fakeFetch({ [top]: { body: `schemaVersion: 1\nextends: ${same}\n` }, [same]: { body: `schemaVersion: 1\nextends: ${other}\n` }, [other]: { body: 'schemaVersion: 1\n' } });
+  await resolveConfig({ projectRoot: dir, flag: top, fetchImpl: f, env, creds: noCreds });
+  assert.deepEqual(f.calls.map((c) => [c.url, c.init.headers.Authorization]), [[top, 'Bearer abc'], [same, 'Bearer abc'], [other, undefined]]);
+  const top2 = 'https://cfg.example.com/fresh.yaml'; // not cached yet
+  write(path.join(dir, 'local.yaml'), `schemaVersion: 1\nextends: ${top2}\n`);
+  const g = fakeFetch({ [top2]: { body: 'schemaVersion: 1\n' } });
+  await resolveConfig({ projectRoot: dir, flag: path.join(dir, 'local.yaml'), fetchImpl: g, env, creds: noCreds });
+  assert.equal(g.calls[0].init.headers.Authorization, undefined);
+});
+
+test('__proto__/constructor/prototype keys rejected anywhere in a layer', async (t) => {
+  const dir = tmpProject(t);
+  for (const [n, y] of [['p', 'x-team: { __proto__: { polluted: true } }'], ['c', 'x-team: { a: { constructor: 1 } }'], ['q', 'x-team: [ { prototype: 1 } ]']]) {
+    write(path.join(dir, `${n}.yaml`), `schemaVersion: 1\n${y}\n`);
+    await assert.rejects(resolveConfig({ projectRoot: dir, flag: path.join(dir, `${n}.yaml`) }), /forbidden keys/);
+  }
+  assert.equal({}.polluted, undefined);
+});
+
+test('locked selfImprove.mode (or ancestor) blocks plugin option and records a conflict', async (t) => {
+  const dir = tmpProject(t);
+  for (const lock of ['selfImprove.mode', 'selfImprove']) {
+    write(path.join(dir, 'o.yaml'), `schemaVersion: 1\nlocked: [${lock}]\n`);
+    const eff = await resolveConfig({ projectRoot: dir, flag: path.join(dir, 'o.yaml'), userSelfImprove: 'local' });
+    assert.equal(eff.config.selfImprove.mode, 'on');
+    assert.equal(eff.provenance['selfImprove.mode'], 'defaults');
+    assert.deepEqual(eff.conflicts.map((c) => `${c.key}<-${c.attemptedBy}:${c.lockedBy}`), ['selfImprove.mode<-userConfig:org:flag']);
+  }
+});
+
+test('cached body failing the sha256 pin is a cache miss and is refetched', async (t) => {
+  const dir = tmpProject(t);
+  const url = 'https://cfg.example.com/org.yaml';
+  const v2 = `${ORG}guidelines: v2\n`;
+  await resolveConfig({ projectRoot: dir, flag: url, fetchImpl: fakeFetch({ [url]: { body: ORG, headers: { etag: '"v1"' } } }), creds: noCreds });
+  const f = fakeFetch((u, init) => (init.headers['If-None-Match'] ? { status: 304 } : { body: v2 }));
+  const eff = await resolveConfig({ projectRoot: dir, flag: `${url}#sha256=${sha256(v2)}`, fetchImpl: f, creds: noCreds });
+  assert.equal(eff.config.guidelines, 'v2');
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].init.headers['If-None-Match'], undefined);
 });

@@ -29,7 +29,7 @@ const denied = (r) => JSON.parse(r.stdout || '{}').hookSpecificOutput?.permissio
 const reason = (r) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
 
 test('shell parsing', () => {
-  assert.deepEqual(segments('a "b c" && d | e; f $(g h) `i`'), [['a', 'b c'], ['d'], ['e'], ['f'], ['g', 'h'], ['i']]);
+  assert.deepEqual(segments('a "b c" && d | e; f $(g h) `i`'), [['a', 'b c'], ['d'], ['e'], ['g', 'h'], ['i'], ['f', '$()', '$()']]);
   assert.deepEqual(segments('ls 2>&1 >out.txt'), [['ls', '2>&1', '>out.txt']]);
   assert.deepEqual(redirections(['ls', '2>&1', '>', 'out.txt', '2>/dev/null', '>>log']), ['out.txt', '/dev/null', 'log']);
   assert.throws(() => segments('echo "x'), /unbalanced/);

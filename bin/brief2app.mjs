@@ -40,16 +40,33 @@ function phaseIds(dir) {
   return plan ? plan.phases.map((p) => p.id) : [];
 }
 
-function order(dir) {
+/** Dispatch order: phase steps only once G2 is approved. `full` always includes them (for invalidation). */
+function order(dir, { full = false } = {}) {
   const eff = effectiveOf(dir);
-  const g2 = ap.isApproved(dir, 'G2');
-  return st.stepOrder(g2 ? phaseIds(dir) : [], { selfImprove: eff?.config?.selfImprove?.mode ?? 'on' });
+  const phases = full || ap.isApproved(dir, 'G2') ? phaseIds(dir) : [];
+  return st.stepOrder(phases, { selfImprove: eff?.config?.selfImprove?.mode ?? 'on' });
 }
 
-function roleModels(eff) {
-  const { profiles } = discover({ projectRoot: projectRoot() });
+/** The single profile catalog for a config: managed, org extensions, project, user, built-in. */
+async function profileCatalog(eff) {
+  const root = projectRoot();
+  const ref = eff?.config?.extensions?.agentProfiles;
+  const extensionDir = ref ? await fetchProfileDir(ref, { projectRoot: root }) : undefined;
+  return discover({ projectRoot: root, extensionDir });
+}
+
+function roleModels(eff, { profiles }) {
   const models = Object.fromEntries(Object.entries(profiles).map(([n, p]) => [n, p.frontmatter.model || 'sonnet']));
   return { ...models, ...(eff?.config?.agents?.models || {}) };
+}
+
+/** Session that identifies the caller, or undefined when it did not say (then ownership is not checked). */
+const callerSession = (explicit) => explicit ?? process.env.B2A_SESSION;
+
+/** G3 needs a phase; every other gate refuses one. */
+function checkGatePhase(gate, phase) {
+  if (gate === 'G3' && !phase) throw new UsageError('G3 needs --phase');
+  if (gate !== 'G3' && phase) throw new UsageError(`--phase is only valid for G3, not ${gate}`);
 }
 
 // ---------------------------------------------------------------- commands
@@ -63,11 +80,14 @@ commands['init-run'] = async (argv) => {
   } });
   if (!values.brief) throw new UsageError('init-run --brief <file> is required');
   const root = projectRoot();
-  const active = st.getActiveRun(root);
-  if (active && fs.existsSync(st.runDir(root, active))) {
-    const s = st.loadState(st.runDir(root, active));
-    if (!['done', 'rejected', 'failed'].includes(s.status)) throw new Error(`Run ${active} is still active (${s.status}). Resume it with --resume ${active}, or finish it first.`);
-  }
+  const assertNoActiveRun = () => {
+    const active = st.getActiveRun(root);
+    if (active && fs.existsSync(st.runDir(root, active))) {
+      const s = st.loadState(st.runDir(root, active));
+      if (!['done', 'rejected', 'failed'].includes(s.status)) throw new Error(`Run ${active} is still active (${s.status}). Resume it with --resume ${active}, or finish it first.`);
+    }
+  };
+  assertNoActiveRun(); // fail fast before resolving config
   const briefFile = path.resolve(root, values.brief);
   const text = fs.readFileSync(briefFile, 'utf8');
   let preferences;
@@ -77,13 +97,23 @@ commands['init-run'] = async (argv) => {
   const brief = assertValid('brief.schema.json', { title: title.slice(0, 200), text, source: path.relative(root, briefFile), ...(preferences ? { preferences } : {}), version: 1 }, 'brief');
   const effective = await resolveConfig({ projectRoot: root, flag: values['org-config'], userConfigPath: values['user-org-config'], userSelfImprove: values['user-self-improve'], briefPreferences: preferences });
   assertValid('effective-config.schema.json', effective, 'effective-config');
-  const { runId, dir } = st.createRun(root, { headless: values.headless });
-  writeJson(artifactPath(dir, 'brief.json'), brief);
-  writeJson(path.join(dir, 'effective-config.json'), effective);
-  st.recordArtifact(dir, 'brief', 'artifacts/brief.json');
-  st.recordArtifact(dir, 'effective-config', 'effective-config.json');
-  st.acquireLock(dir, { session: st.sessionId(values.session) });
-  st.updateStep(dir, 'intake', 'done');
+  const { runId, dir } = st.withProjectLock(root, () => {
+    assertNoActiveRun(); // recheck under the lock
+    const run = st.createRun(root, { headless: values.headless, activate: false });
+    try {
+      writeJson(artifactPath(run.dir, 'brief.json'), brief);
+      writeJson(path.join(run.dir, 'effective-config.json'), effective);
+      st.recordArtifact(run.dir, 'brief', 'artifacts/brief.json');
+      st.recordArtifact(run.dir, 'effective-config', 'effective-config.json');
+      st.acquireLock(run.dir, { session: st.sessionId(values.session) });
+      st.updateStep(run.dir, 'intake', 'done');
+    } catch (err) {
+      fs.rmSync(run.dir, { recursive: true, force: true });
+      throw err;
+    }
+    st.setActiveRun(root, run.runId); // publish only once intake is complete
+    return run;
+  });
   logEvent(path.join(dir, 'logs'), { runId, stage: 'intake', role: 'orchestrator', event: 'run-created', sources: effective.sources.map((s) => s.layer) });
   out({ runId, runDir: dir, conflicts: effective.conflicts, warnings: effective.warnings, next: st.nextStep(st.loadState(dir), order(dir)) });
 };
@@ -101,7 +131,8 @@ commands.resume = async (argv) => {
     // An edited artifact invalidates its own step and everything downstream.
     const affected = new Set([...changed, ...st.downstreamOf(state, changed)]);
     const stepFor = { brief: 'intake', 'gap-report': 'discovery', requirements: 'requirements', architecture: 'architecture', plan: 'plan' };
-    const steps = order(dir);
+    // Full order: phase steps must reset even when the edit has just invalidated G2.
+    const steps = order(dir, { full: true });
     const firstIdx = Math.min(...[...affected].map((a) => steps.indexOf(stepFor[a] ?? '')).filter((i) => i >= 0), steps.length);
     for (const s of steps.slice(firstIdx + 1)) if (state.steps[s]) { state.steps[s].status = 'pending'; reset.push(s); }
     for (const a of affected) if (state.artifacts[a]) {
@@ -137,18 +168,18 @@ commands.step = async ([runId, step, status, ...rest]) => {
   const { dir } = runCtx(runId);
   if (!['pending', 'running', 'done', 'failed', 'skipped'].includes(status)) throw new UsageError('status must be pending|running|done|failed|skipped');
   const { values } = parseArgs({ args: rest, options: { error: { type: 'string' }, session: { type: 'string' } } });
-  st.heartbeat(dir, { session: st.sessionId(values.session) });
+  st.heartbeat(dir, { session: callerSession(values.session) });
   if (status === 'done' && step.startsWith('gate:')) {
     const [, gate, phase] = step.split(':');
     const r = ap.explain(dir, gate, { phase, phases: phaseIds(dir) });
     if (!r.approved) throw new Error(`Cannot mark ${step} done: ${r.reason}`);
   }
+  if (status === 'running' && step.startsWith('build:') && !ap.isApproved(dir, 'G2')) throw new Error('G2 is not approved: no code may be written');
   if (status === 'running' && /^(build|demo):/.test(step)) {
     const s = st.loadState(dir);
     s.currentPhase = step.split(':')[1];
     st.saveState(dir, s);
   }
-  if (status === 'running' && step.startsWith('build:') && !ap.isApproved(dir, 'G2')) throw new Error('G2 is not approved: no code may be written');
   const s = st.updateStep(dir, step, status, values.error ? { error: values.error } : {});
   logEvent(path.join(dir, 'logs'), { runId, stage: s.stage, phase: s.currentPhase, role: 'orchestrator', event: 'step', step, status });
   out({ runId, step, status, next: st.nextStep(st.loadState(dir), order(dir)) });
@@ -191,6 +222,10 @@ commands.gaps = async ([action, runId, ...rest]) => {
     writeJson(reqFile, assertValid('requirements.schema.json', r.requirements));
     st.recordArtifact(dir, 'gap-report', 'artifacts/gap-report.json', { dependsOn: ['brief'] });
     st.recordArtifact(dir, 'requirements', 'artifacts/requirements.json', { dependsOn: ['gap-report'] });
+    // The human's own G1 scope decisions edit requirements.json; keep the presented G1 digest in step.
+    const pendingFile = path.join(dir, 'pending-gate.json');
+    const pending = readJsonIfExists(pendingFile);
+    if (pending?.gate === 'G1') writeJson(pendingFile, { ...pending, sha256: sha256File(reqFile) });
     out({ accepted: split(values.accept), rejected: split(values.reject), requirements: r.requirements.requirements.length });
   } else if (action === 'list') {
     out(report.items.map(({ id, title, source, confidence, skepticVerdict, verification, recommendedPriority, humanDecision }) => ({ id, title, source, confidence, skepticVerdict, verification, recommendedPriority, humanDecision })));
@@ -205,15 +240,15 @@ commands.plan = async ([action, runId, ...rest]) => {
   const plan = assertValid('plan.schema.json', readJson(artifactPath(dir, 'plan.json')), 'plan.json');
   const requirements = readJsonIfExists(artifactPath(dir, 'requirements.json'));
   if (action === 'check' || action === 'render') {
-    const { profiles } = discover({ projectRoot: projectRoot() });
-    const errors = checkPlan(plan, { requirements, roles: Object.keys(profiles) });
+    const catalog = await profileCatalog(eff);
+    const errors = checkPlan(plan, { requirements, roles: Object.keys(catalog.profiles) });
     if (action === 'check') {
       out({ valid: !errors.length, errors });
       if (errors.length) process.exitCode = 1;
       return;
     }
     if (errors.length) throw new Error(`plan.json fails checks:\n  - ${errors.join('\n  - ')}`);
-    const f = renderPlanFile(dir);
+    const f = renderPlanFile(dir, catalog);
     st.recordArtifact(dir, 'plan', 'artifacts/plan.json', { dependsOn: ['requirements', 'architecture'] });
     out({ planMd: artifactPath(dir, 'plan.md'), forecast: f });
   } else if (action === 'batches') {
@@ -224,10 +259,10 @@ commands.plan = async ([action, runId, ...rest]) => {
 };
 
 /** Render plan.md from the current plan.json (deterministic). Returns the forecast. */
-function renderPlanFile(dir) {
+function renderPlanFile(dir, catalog) {
   const eff = effectiveOf(dir);
   const plan = readJson(artifactPath(dir, 'plan.json'));
-  const f = forecast(plan, roleModels(eff));
+  const f = forecast(plan, roleModels(eff, catalog));
   const md = renderPlan({ plan, requirements: readJsonIfExists(artifactPath(dir, 'requirements.json')), architecture: readJsonIfExists(artifactPath(dir, 'architecture.json')), effective: eff, forecastResult: f, budgets: eff?.config?.budgets });
   atomicWrite(artifactPath(dir, 'plan.md'), md);
   return f;
@@ -235,7 +270,7 @@ function renderPlanFile(dir) {
 
 // ---- gates
 
-function gateChecks(dir, gate, phase) {
+async function gateChecks(dir, gate, phase) {
   const errs = [];
   if (gate === 'G1') {
     const req = readJsonIfExists(artifactPath(dir, 'requirements.json'));
@@ -248,22 +283,28 @@ function gateChecks(dir, gate, phase) {
     }
   }
   if (gate === 'G2') {
+    let catalog;
     const plan = readJsonIfExists(artifactPath(dir, 'plan.json'));
     if (!plan) errs.push('plan.json missing');
     else {
-      const { profiles } = discover({ projectRoot: projectRoot() });
-      errs.push(...checkPlan(plan, { requirements: readJsonIfExists(artifactPath(dir, 'requirements.json')), roles: Object.keys(profiles) }));
+      catalog = await profileCatalog(effectiveOf(dir));
+      errs.push(...checkPlan(plan, { requirements: readJsonIfExists(artifactPath(dir, 'requirements.json')), roles: Object.keys(catalog.profiles) }));
     }
-    if (plan && !errs.length) renderPlanFile(dir); // plan.md always reflects the plan being approved
+    if (plan && !errs.length) renderPlanFile(dir, catalog); // plan.md always reflects the plan being approved
     const up = ap.explain(dir, 'G1');
     if (!up.approved) errs.push(`G1 not valid: ${up.reason}`);
   }
   if (gate === 'G3') {
     const qa = readJsonIfExists(artifactPath(dir, `phase-${phase}/qa-report.json`));
-    if (!qa?.passed) errs.push(`QA for ${phase} has not passed`);
-    for (const r of ['code-reviewer', 'security-reviewer']) {
+    const v = qa && validate('qa-report.schema.json', qa);
+    if (!qa) errs.push(`qa-report.json missing for ${phase}`);
+    else if (!v.valid) errs.push(...v.errors.map((e) => `qa-report.json: ${e}`));
+    // Derived from the contents, not just the top-level flag.
+    else if (!qa.passed || !qa.checks.length || !qa.checks.every((c) => c.passed) || !(qa.exitCriteria || []).every((c) => c.met)) errs.push(`QA for ${phase} has not passed`);
+    // observability review is optional (a run may override that profile away), but its blocking findings count.
+    for (const r of ['code-reviewer', 'security-reviewer', 'observability']) {
       const f = readJsonIfExists(artifactPath(dir, `phase-${phase}/review-findings-${r}.json`));
-      if (!f) errs.push(`${r} findings missing for ${phase}`);
+      if (!f) { if (r !== 'observability') errs.push(`${r} findings missing for ${phase}`); }
       else if (f.findings.some((x) => x.severity === 'blocking')) errs.push(`${r} has blocking findings for ${phase}`);
     }
   }
@@ -276,10 +317,10 @@ function gateChecks(dir, gate, phase) {
 
 commands.gate = async ([runId, gate, ...rest]) => {
   const { dir, state } = runCtx(runId);
-  const { values } = parseArgs({ args: rest, options: { phase: { type: 'string' } } });
+  const { values } = parseArgs({ args: rest, options: { phase: { type: 'string' }, session: { type: 'string' }, headless: { type: 'boolean', default: false } } });
   if (!ap.GATES[gate]) throw new UsageError(`unknown gate ${gate}`);
-  if (gate === 'G3' && !values.phase) throw new UsageError('G3 needs --phase');
-  const errors = gateChecks(dir, gate, values.phase);
+  checkGatePhase(gate, values.phase);
+  const errors = await gateChecks(dir, gate, values.phase);
   if (errors.length) {
     out({ ready: false, gate, errors });
     process.exitCode = 1;
@@ -296,7 +337,7 @@ commands.gate = async ([runId, gate, ...rest]) => {
     state.status = 'awaiting_approval';
     st.saveState(dir, state);
     // A session that stops at a gate must not keep the run locked for the approver.
-    if (state.headless) st.releaseLock(dir);
+    if (state.headless || values.headless) st.releaseLock(dir, { session: callerSession(values.session) });
     result.pending = pending;
   }
   out(result);
@@ -306,16 +347,21 @@ commands.approve = async ([runId, ...rest]) => {
   const { dir, state } = runCtx(runId);
   const { values } = parseArgs({ args: rest, options: {
     gate: { type: 'string' }, phase: { type: 'string' }, decision: { type: 'string', default: 'approve' },
-    comment: { type: 'string' }, data: { type: 'string' },
+    comment: { type: 'string' }, data: { type: 'string' }, sha256: { type: 'string' },
   } });
   if (!values.gate) throw new UsageError('approve <runId> --gate G1..G5');
+  if (!ap.GATES[values.gate]) throw new UsageError(`unknown gate ${values.gate}`);
+  checkGatePhase(values.gate, values.phase);
   if (!['approve', 'approve_with_changes', 'reject'].includes(values.decision)) throw new UsageError('--decision approve|approve_with_changes|reject');
   if (values.decision !== 'reject') {
-    const errors = gateChecks(dir, values.gate, values.phase);
+    const errors = await gateChecks(dir, values.gate, values.phase);
     if (errors.length) throw new Error(`${values.gate} cannot be approved:\n  - ${errors.join('\n  - ')}`);
   }
   const data = values.data ? JSON.parse(values.data) : undefined;
-  const rec = ap.recordDecision(dir, { gate: values.gate, phase: values.phase, decision: values.decision, comments: values.comment, data });
+  // Bind the decision to the digest the gate presented (--sha256, else the pending request for this gate).
+  const pending = readJsonIfExists(path.join(dir, 'pending-gate.json'));
+  const shown = values.sha256 ?? (pending?.gate === values.gate && pending.phase === values.phase ? pending.sha256 : undefined);
+  const rec = ap.recordDecision(dir, { gate: values.gate, phase: values.phase, phases: phaseIds(dir), decision: values.decision, comments: values.comment, data, expectedSha256: shown });
   fs.rmSync(path.join(dir, 'pending-gate.json'), { force: true });
   if (values.decision === 'reject') {
     state.status = 'rejected';
@@ -373,9 +419,11 @@ commands.budget = async ([action, runId, ...rest]) => {
     if (!fs.existsSync(budget.ledgerPath(dir))) fs.writeFileSync(budget.ledgerPath(dir), '');
     ap.recordDecision(dir, { gate: 'BUDGET', decision: 'approve', comments: values.comment || 'budget raised', data: o });
     state.budgetOverrides = o;
-    if (state.blockedReason === 'budget') { state.status = 'running'; delete state.blockedReason; }
+    // Unblock only if spend fits under both limits with the new overrides.
+    const c = budget.check(dir, { budgets: eff?.config?.budgets, overrides: o, phase: state.currentPhase });
+    if (state.blockedReason === 'budget' && c.level !== 'stop') { state.status = 'running'; delete state.blockedReason; }
     st.saveState(dir, state);
-    out({ budgetOverrides: o });
+    out({ budgetOverrides: o, level: c.level, messages: c.messages, status: state.status });
   } else if (action === 'record') {
     // Manual/headless usage entry (e.g. from `claude -p --output-format json`).
     const { values } = parseArgs({ args: rest, options: { role: { type: 'string' }, model: { type: 'string' }, in: { type: 'string' }, out: { type: 'string' }, phase: { type: 'string' } } });
@@ -407,8 +455,12 @@ commands.status = async ([runId]) => {
   });
 };
 
-commands.finish = async ([runId]) => {
+commands.finish = async ([runId, ...rest]) => {
   const { dir, state } = runCtx(runId);
+  const { values } = parseArgs({ args: rest, options: { session: { type: 'string' } } });
+  const session = callerSession(values.session);
+  st.heartbeat(dir, { session }); // a stale owner may not finish a run another session took over
+  if (state.status !== 'rejected' && st.nextStep(state, order(dir)) === null) { state.status = 'done'; state.stage = 'done'; }
   const t = budget.totals(dir);
   const decisions = ap.listDecisions(dir);
   const rework = Object.entries(state.steps).filter(([, v]) => (v.attempts || 0) > 1);
@@ -427,9 +479,8 @@ commands.finish = async ([runId]) => {
     ...(rework.length ? rework.map(([s, v]) => `- ${s}: ${v.attempts} attempts${v.error ? ` (last error: ${v.error})` : ''}`) : ['- none']), '',
   ].join('\n');
   atomicWrite(path.join(dir, 'run-summary.md'), md);
-  if (state.status !== 'rejected' && st.nextStep(state, order(dir)) === null) { state.status = 'done'; state.stage = 'done'; }
   st.saveState(dir, state);
-  st.releaseLock(dir);
+  st.releaseLock(dir, { session });
   if (st.getActiveRun(projectRoot()) === runId) st.clearActiveRun(projectRoot());
   out({ runId, summary: path.join(dir, 'run-summary.md'), status: state.status });
 };
@@ -473,10 +524,7 @@ commands.config = async ([action, ...rest]) => {
 
 commands.profiles = async ([action]) => {
   const root = projectRoot();
-  let extensionDir;
-  const eff = await resolveConfig({ projectRoot: root }).catch(() => null);
-  if (eff?.config?.extensions?.agentProfiles) extensionDir = await fetchProfileDir(eff.config.extensions.agentProfiles, { projectRoot: root });
-  const r = discover({ projectRoot: root, extensionDir });
+  const r = await profileCatalog(await resolveConfig({ projectRoot: root }));
   if (action === 'list') out({ profiles: Object.values(r.profiles).map((p) => ({ name: p.name, origin: p.origin, tier: p.x.tier, model: p.frontmatter.model })), warnings: r.warnings, errors: r.errors });
   else if (action === 'validate') {
     out({ valid: !r.errors.length, errors: r.errors, warnings: r.warnings });
@@ -492,7 +540,7 @@ commands.improve = async ([action, ...rest]) => {
   } });
   const root = projectRoot();
   if (action === 'target') {
-    const eff = await resolveConfig({ projectRoot: root }).catch(() => null);
+    const eff = await resolveConfig({ projectRoot: root });
     out(resolveTarget({ orgTarget: eff?.config?.selfImprove?.target, marketplaceSource: values['marketplace-source'] }));
     return;
   }
@@ -531,22 +579,26 @@ commands.improve = async ([action, ...rest]) => {
     if (changed > 300) throw new Error(`proposal ${p.slug} changes ${changed} lines; the limit is 300 per PR`);
     const body = improve.prBody(p, prep.checks);
     const pre = precheck({ diff: prep.diff, prTitle: p.title, prBody: body, config: eff?.config });
-    const record = { slug: p.slug, target: target.repo, fork: pf.push ? null : pf.fork, branch: prep.branch, workdir: prep.dir, title: p.title, body, checks: prep.checks, precheck: pre, changedLines: changed };
+    const record = { slug: p.slug, target: target.repo, fork: pf.push ? null : pf.fork, branch: prep.branch, workdir: prep.dir, title: p.title, body, checks: prep.checks, precheck: pre, changedLines: changed, diffSha256: improve.digest(prep.diff) };
     writeJson(artifactPath(dir, `improve-${p.slug}.json`), record);
     atomicWrite(artifactPath(dir, `improve-${p.slug}.diff`), prep.diff);
     out({ ...record, diffFile: artifactPath(dir, `improve-${p.slug}.diff`), warnings: target.warnings });
   } else if (action === 'open-pr') {
     if (mode !== 'on') throw new Error(`selfImprove.mode is ${mode}; PRs are disabled`);
-    const rec = readJson(artifactPath(dir, `improve-${values.proposal}.json`));
+    const recFile = artifactPath(dir, `improve-${values.proposal}.json`);
+    const rec = readJson(recFile);
     const g5 = ap.explain(dir, 'G5');
     if (!g5.approved) throw new Error(`G5 developer review is not approved: ${g5.reason}`);
     const dropped = g5.record.data?.dropped || [];
     if (dropped.includes(rec.slug)) throw new Error(`proposal ${rec.slug} was dropped at G5`);
     if (rec.precheck.block) throw new Error('secrets detected in the proposed change; PR creation is blocked');
-    const current = execFileSync('git', ['-C', rec.workdir, 'diff', '--cached'], { encoding: 'utf8' });
+    // G5 binds to the exact prepared diff: its sha256 is recorded in the G5 decision data.
+    const approvedSha = g5.record.data?.diffs?.[rec.slug];
+    if (!approvedSha) throw new Error(`G5 approval does not name the reviewed diff of ${rec.slug}; record G5 with --data '{"diffs":{"${rec.slug}":"<diffSha256 from improve prepare>"}}'`);
+    const current = improve.currentDiff(rec.workdir, rec.commit);
     if (findSecrets(current).length) throw new Error('secrets detected in the working copy; PR creation is blocked');
-    if (current !== fs.readFileSync(artifactPath(dir, `improve-${rec.slug}.diff`), 'utf8')) throw new Error('the change differs from what was reviewed at G5; re-run improve prepare and review again');
-    const url = improve.openPr({ dir: rec.workdir, branch: rec.branch, target: rec.target, fork: rec.fork, title: rec.title, body: rec.body, creds: detectCredentials() });
+    if (improve.digest(current) !== approvedSha) throw new Error('the change differs from what was approved at G5; re-run improve prepare and review again');
+    const url = improve.openPr({ dir: rec.workdir, branch: rec.branch, target: rec.target, fork: rec.fork, title: rec.title, body: rec.body, creds: detectCredentials(), state: rec, save: (s) => writeJson(recFile, s) });
     out({ url });
   } else throw new UsageError('improve target|precheck|save-local|prepare|open-pr');
 };
@@ -657,7 +709,7 @@ Usage: node bin/brief2app.mjs <command> [...]
   validate <schema> <file>
   gaps normalize|list <runId>          gaps apply <runId> --accept GAP-001,.. --reject GAP-002,..
   plan check|render <runId>            plan batches <runId> <phaseId>
-  gate <runId> <G1..G5> [--phase P1]   approve <runId> --gate G2 [--phase P1] [--decision ...] [--comment ...]
+  gate <runId> <G1..G5> [--phase P1] [--headless]   approve <runId> --gate G2 [--phase P1] [--decision ...] [--comment ...] [--sha256 <digest shown by gate>]
   budget status|raise|record <runId>
   config show|validate [file]|init|migrate <file>
   profiles list|validate

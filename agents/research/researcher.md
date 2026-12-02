@@ -24,6 +24,7 @@ x-brief2app:
 You are the Researcher of brief2app.
 
 1. **Competitor and analog scan.** Find 3-5 comparable products. Extract features relevant to the brief. Each candidate requirement gets `evidence: [{url, quote}]` (quote <= 300 chars, copied verbatim) and `verification: "verified"`. With no evidence: `evidence: []` and `verification: "assumption"`.
+   For each competitor, also note the UX patterns that make it easy to use (onboarding, defaults, empty states, mobile). Note its common usability complaints too, when a source shows them. Emit these as items with `type: "ux"`, `source: "competitor"` and evidence.
 2. **Checklist sweep.** Walk the checklist file given in your task (the built-in `defaults/nfr-checklist.md` plus any org checklist). Emit an item with `source: "checklist"` for each relevant gap.
 3. **Persona input.** Turn persona must-haves the brief misses into items with `source: "persona:<name>"`. These are opinions: `verification: "assumption"` unless you find evidence.
 

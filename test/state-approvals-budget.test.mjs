@@ -82,8 +82,39 @@ test('lock: same session re-acquires, other session blocked, stale needs force-u
   assert.throws(() => st.acquireLock(dir, { session: 'b', now: later + st.LOCK_STALE_MS + 1 }), /force-unlock/);
   assert.throws(() => st.acquireLock(dir, { session: 'b', now: later + 1000, forceUnlock: true }), /locked/);
   assert.ok(st.acquireLock(dir, { session: 'b', now: later + st.LOCK_STALE_MS + 1, forceUnlock: true }));
-  st.releaseLock(dir);
+  // after takeover the stale owner can neither heartbeat (change state) nor release
+  assert.throws(() => st.heartbeat(dir, { session: 'a' }), /locked by session b/);
+  assert.throws(() => st.releaseLock(dir, { session: 'a' }), /locked by session b/);
+  st.releaseLock(dir, { session: 'b' });
   assert.ok(st.acquireLock(dir, { session: 'c' }));
+});
+
+test('approval binding: gate digest, G3 phase rule', (t) => {
+  const { dir } = run(t);
+  writeJson(path.join(dir, 'artifacts/requirements.json'), readFix('requirements.json'));
+  assert.throws(() => ap.recordDecision(dir, { gate: 'G1', decision: 'approve', approver: 'a', expectedSha256: 'f'.repeat(64) }), /changed since the G1 gate was presented/);
+  assert.equal(ap.listDecisions(dir).length, 0);
+  assert.equal(ap.recordDecision(dir, { gate: 'G1', decision: 'reject', approver: 'a', expectedSha256: 'f'.repeat(64) }).decision, 'reject');
+  assert.throws(() => ap.recordDecision(dir, { gate: 'G1', phase: 'P1', decision: 'approve', approver: 'a' }), /Invalid approval/);
+  fs.mkdirSync(path.join(dir, 'artifacts/phase-P1'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'artifacts/phase-P1/phase-report.md'), '# P1');
+  assert.throws(() => ap.recordDecision(dir, { gate: 'G3', decision: 'approve', approver: 'a' }), /does not exist|Invalid approval/);
+});
+
+test('withProjectLock: exclusive, stale lock taken over, released after', (t) => {
+  const { root } = run(t);
+  const lock = path.join(root, '.brief2app', 'init.lock');
+  assert.equal(st.withProjectLock(root, () => {
+    assert.throws(() => st.withProjectLock(root, () => 1), /Another init-run/);
+    return 42;
+  }), 42);
+  assert.equal(fs.existsSync(lock), false);
+  fs.writeFileSync(lock, '');
+  assert.equal(st.withProjectLock(root, () => 1, { now: Date.now() + st.INIT_LOCK_STALE_MS + 1000 }), 1);
+  assert.throws(() => st.withProjectLock(root, () => { throw new Error('boom'); }), /boom/);
+  assert.equal(fs.existsSync(lock), false);
+  assert.equal(st.createRun(root, { runId: '20261202-100001-abcdef', activate: false }).runId, '20261202-100001-abcdef');
+  assert.equal(st.getActiveRun(root), '20261202-100000-abcdef');
 });
 
 test('approvals: hash match, invalidation of downstream approvals, append-only', (t) => {
@@ -113,13 +144,18 @@ test('approvals: hash match, invalidation of downstream approvals, append-only',
   assert.equal(ap.isApproved(dir, 'G1'), false);
   assert.match(ap.explain(dir, 'G2').reason, /upstream/);
 
-  // G3/G4 chain
+  // re-approving G1 on the new requirements does not revive G2: it was reviewed against the old ones
   ap.recordDecision(dir, { gate: 'G1', decision: 'approve', approver: 'a' });
+  assert.match(ap.explain(dir, 'G2').reason, /upstream artifacts\/requirements\.json changed since G2/);
+  ap.recordDecision(dir, { gate: 'G2', decision: 'approve', approver: 'a' });
+  assert.equal(ap.isApproved(dir, 'G2'), true);
+
+  // G3/G4 chain
   fs.mkdirSync(path.join(dir, 'artifacts/phase-P1'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'artifacts/phase-P1/phase-report.md'), '# P1');
   ap.recordDecision(dir, { gate: 'G3', phase: 'P1', decision: 'approve', approver: 'a' });
   writeJson(path.join(dir, 'artifacts/release-record.json'), { tag: 'v1', changelog: 'x', environment: 'prod', timestamp: new Date().toISOString() });
-  ap.recordDecision(dir, { gate: 'G4', decision: 'approve', approver: 'a' });
+  ap.recordDecision(dir, { gate: 'G4', phases: ['P1'], decision: 'approve', approver: 'a' });
   assert.equal(ap.isApproved(dir, 'G4', { phases: ['P1'] }), true);
   fs.writeFileSync(path.join(dir, 'artifacts/phase-P1/phase-report.md'), '# P1 edited');
   assert.equal(ap.isApproved(dir, 'G4', { phases: ['P1'] }), false);
@@ -130,7 +166,7 @@ test('approvals: hash match, invalidation of downstream approvals, append-only',
 
   // append-only: earlier lines are never rewritten
   const lines = fs.readFileSync(ap.approvalsPath(dir), 'utf8').split('\n').filter(Boolean);
-  assert.equal(lines.length, 7);
+  assert.equal(lines.length, 8);
   assert.equal(JSON.parse(lines[0]).gate, 'G1');
   assert.throws(() => ap.recordDecision(dir, { gate: 'G1', decision: 'maybe', approver: 'a' }), /Invalid approval/);
 });

@@ -15,7 +15,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read  # gh pr checkout on manual dispatch
 
 env:
   CLAUDE_CODE_VERSION: "2.1.334"
@@ -57,6 +57,10 @@ jobs:
        contains(github.event.pull_request.labels.*.name, 'run-evals'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read  # gh run download of the nightly baseline artifact
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

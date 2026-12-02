@@ -14,7 +14,7 @@ export const GIT_ALLOWED = new Set([
   'show', 'rev-parse', 'ls-files',
 ]);
 const GIT_GLOBAL_OPTS_WITH_ARG = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
-const PUSH_FORBIDDEN_FLAGS = /^(-f|--force|--force-with-lease.*|--force-if-includes|--mirror|--all|--tags|--delete|-d|--prune|-o|--push-option.*|--follow-tags)$/;
+const PUSH_FORBIDDEN_FLAGS = /^(-f|--force|--force-with-lease.*|--force-if-includes|--mirror|--all|--tags|--delete|-d|--prune|-o|--push-option.*|--follow-tags|--repo.*|--receive-pack.*|--exec.*)$/;
 const PROTECTED_BRANCHES = new Set(['main', 'master', 'develop', 'trunk', 'release', 'production', 'prod', 'staging']);
 
 /** Parse `git [global opts] <sub> args...` */
@@ -24,13 +24,13 @@ export function parseGit(seg) {
   while (i < seg.length && seg[i].startsWith('-')) {
     if (GIT_GLOBAL_OPTS_WITH_ARG.has(seg[i])) {
       if (seg[i] === '-C') cwdOverride = seg[i + 1];
-      if (seg[i] === '-c' && /^(alias\.|core\.sshCommand|core\.hooksPath|credential\.)/i.test(seg[i + 1] || '')) {
+      if (seg[i] === '-c' && /^(alias\.|core\.sshCommand|core\.hooksPath|credential\.|url\.|remote\.)/i.test(seg[i + 1] || '')) {
         return { sub: null, args: [], cwdOverride, unsafe: `git -c ${seg[i + 1]} is not allowed` };
       }
       i += 2;
     } else i += 1;
   }
-  return { sub: seg[i], args: seg.slice(i + 1), cwdOverride };
+  return { sub: seg[i], args: seg.slice(i + 1), cwdOverride, globals: seg.slice(1, i) };
 }
 
 /** Destination branch names of `git push` args (after remote). */
@@ -54,14 +54,21 @@ export function pushDestinations(args) {
   return { remote, dests };
 }
 
-function remoteRepo(remote, cwd, exec) {
-  const direct = parseRepo(remote);
-  if (direct && remote.includes('github')) return direct;
-  try {
-    return parseRepo(exec('git', ['-C', cwd, 'remote', 'get-url', remote]));
-  } catch {
-    return null;
+// Only GitHub URLs identify a repo; a bare owner/repo as a URL is a local path.
+const githubRepo = (url) => (/^(https:\/\/github\.com\/|git@github\.com:)/.test(url) ? parseRepo(url)?.toLowerCase() : null);
+
+/** Every repo a push to `remote` would reach (all push URLs), or null if any URL is unidentifiable. */
+export function pushRepos(remote, cwd, exec) {
+  let urls = [remote];
+  if (!/[:/]/.test(remote)) {
+    try {
+      urls = exec('git', ['-C', cwd, 'remote', 'get-url', '--push', '--all', remote]).split('\n').map((u) => u.trim()).filter(Boolean);
+    } catch {
+      return null;
+    }
   }
+  const repos = urls.map(githubRepo);
+  return repos.length && repos.every(Boolean) ? repos : null;
 }
 
 const defaultExec = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim();
@@ -100,16 +107,18 @@ export function checkCommand(command, ctx) {
       if (g.sub === 'push') {
         const p = pushDestinations(g.args);
         if (p.error) return p.error;
+        if (g.globals.some((a) => /^--(git-dir|work-tree|namespace)/.test(a))) return 'git push with --git-dir/--work-tree/--namespace is not allowed';
         const cwd = g.cwdOverride ? path.resolve(ctx.cwd, g.cwdOverride) : ctx.cwd;
-        const repo = remoteRepo(p.remote, cwd, exec)?.toLowerCase();
+        const repos = pushRepos(p.remote, cwd, exec);
+        const project = ctx.projectRepo?.toLowerCase();
         for (const d of p.dests) {
           if (PROTECTED_BRANCHES.has(d)) return `git push to protected branch "${d}" is not allowed`;
           if (d.startsWith('b2a/')) {
-            if (ctx.projectRepo && repo && repo !== ctx.projectRepo.toLowerCase()) return `b2a/* branches may only be pushed to the generated project's remote (${ctx.projectRepo}), not ${repo}`;
+            if (!project || !repos || repos.some((r) => r !== project)) return `b2a/* branches may only be pushed to the generated project's remote (${ctx.projectRepo || 'unknown'}), not ${repos?.join(', ') || `unidentified remote "${p.remote}"`}`;
             continue;
           }
           if (d.startsWith('improve/')) {
-            if (!repo || !ctx.improveRepos.has(repo)) return `improve/* branches may only be pushed to the improvement target or your fork (${[...ctx.improveRepos].join(', ') || 'none resolved'})`;
+            if (!repos || repos.some((r) => !ctx.improveRepos.has(r))) return `improve/* branches may only be pushed to the improvement target or your fork (${[...ctx.improveRepos].join(', ') || 'none resolved'})`;
             continue;
           }
           return `git push to "${d}" is not allowed; only b2a/* and improve/* branches may be pushed`;

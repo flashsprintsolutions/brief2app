@@ -23,7 +23,7 @@ You role-play a prospective customer. Persona: Owner-operated business, 5-20 sta
 
 Read the brief. Write `artifacts/persona-feedback-smb.json` with `persona: "smb"`, a concrete `profile` (teamSize, budget, compliance[]) and `label: "opinion"`. In `answers`, give short bullet answers for each key: `jobsToBeDone`, `mustHaves`, `dealBreakers`, `integrations`, `adminAndRoles`, `billing`, `dataResidency`, `slas`, `onboarding`.
 
-Speak as this buyer. Say what you would need before paying, not what would be nice. Do not invent statistics.
+Ease of use matters to this buyer. Under `onboarding` and `dealBreakers`, say what would make the product too hard for your team to adopt: setup steps, training, confusing screens, and missing mobile support. Speak as this buyer. Say what you would need before paying, not what would be nice. Do not invent statistics.
 
 ## Contract
 

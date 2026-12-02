@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmpProject, write, ROOT, fakeFetch } from './helpers.mjs';
-import { findSecrets, redact, precheck, orgTerms, findOrgData, looksLikeSecret } from '../lib/redact.mjs';
+import { findSecrets, redact, precheck, orgTerms, findOrgData, looksLikeSecret, diffPaths } from '../lib/redact.mjs';
 import { resolveTarget, parseRepo, checkForkRepository } from '../lib/improve-target.mjs';
 import { checkProfile, discover, fetchProfileDir } from '../lib/profiles.mjs';
 import { detectCredentials, preflight, childEnv } from '../lib/gh-auth.mjs';
@@ -147,4 +147,41 @@ test('fetchProfileDir: github dir listing cached, last good copy on failure', as
   await assert.rejects(fetchProfileDir('github:acme/other/agents@v1', { projectRoot: dir, fetchImpl: fakeFetch({}), env: {} }), /Cannot fetch/);
   await assert.rejects(fetchProfileDir('https://x.example.com/a', { projectRoot: dir }), /supports local paths/);
   assert.equal(await fetchProfileDir('./local', { projectRoot: dir }), path.join(dir, 'local'));
+});
+
+test('diffPaths/precheck: rename-only and mode-only changes flag both old and new paths', () => {
+  const diff = [
+    'diff --git a/hooks/scripts/guard.mjs b/lib/guard.mjs', 'similarity index 100%', 'rename from hooks/scripts/guard.mjs', 'rename to lib/guard.mjs',
+    'diff --git a/docs/x.md b/.github/workflows/x.yml', 'similarity index 100%', 'rename from docs/x.md', 'rename to .github/workflows/x.yml',
+    'diff --git a/hooks/hooks.json b/hooks/hooks.json', 'old mode 100644', 'new mode 100755',
+  ].join('\n');
+  assert.deepEqual(new Set(diffPaths(diff)), new Set(['hooks/scripts/guard.mjs', 'lib/guard.mjs', 'docs/x.md', '.github/workflows/x.yml', 'hooks/hooks.json']));
+  assert.deepEqual(precheck({ diff }).sensitive.sort(), ['.github/workflows/x.yml', 'hooks/hooks.json', 'hooks/scripts/guard.mjs']);
+});
+
+test('checkProfile: malformed tools reported as errors, not thrown', () => {
+  assert.match(checkProfile(PROFILE().replace('tools: Read, Write', 'tools: 42'), 'p.md').errors.join(), /tools must be/);
+  assert.match(checkProfile(PROFILE().replace('tools: Read, Write', 'tools: [Read, 7]'), 'p.md').errors.join(), /tool entries must be strings/);
+  assert.ok(checkProfile(PROFILE().replace('tools: Read, Write', 'tools: [Read, Write]'), 'p.md').profile);
+});
+
+test('fetchProfileDir: refresh replaces snapshot atomically; failure keeps old; per-token cache; no fallback on 401/403', async (t) => {
+  const dir = tmpProject(t);
+  const base = 'https://api.github.com/repos/acme/std/contents/';
+  const listing = (...names) => ({ body: JSON.stringify(names.map((n) => ({ type: 'file', name: n, path: `agents/${n}` }))) });
+  const ref = 'github:acme/std/agents@v1';
+  const env = { GH_TOKEN: 'tok-a' };
+  const out = await fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({ [`${base}agents?ref=v1`]: listing('a.md', 'b.md'), [`${base}agents/a.md?ref=v1`]: { body: 'A' }, [`${base}agents/b.md?ref=v1`]: { body: 'B' } }) });
+  // partial failure: b.md download fails -> old snapshot untouched
+  const partial = fakeFetch({ [`${base}agents?ref=v1`]: listing('a.md', 'b.md'), [`${base}agents/a.md?ref=v1`]: { body: 'A2' }, [`${base}agents/b.md?ref=v1`]: { status: 500 } });
+  assert.equal(await fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: partial }), out);
+  assert.equal(fs.readFileSync(path.join(out, 'a.md'), 'utf8'), 'A');
+  // success: removed profiles disappear
+  await fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({ [`${base}agents?ref=v1`]: listing('a.md'), [`${base}agents/a.md?ref=v1`]: { body: 'A3' } }) });
+  assert.deepEqual(fs.readdirSync(out), ['a.md']);
+  assert.equal(fs.readdirSync(path.dirname(out)).filter((n) => n.includes('.tmp')).length, 0);
+  // other identity never sees this snapshot; access denied never falls back
+  await assert.rejects(fetchProfileDir(ref, { projectRoot: dir, env: { GH_TOKEN: 'tok-b' }, fetchImpl: fakeFetch({}) }), /Cannot fetch/);
+  await assert.rejects(fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({ [`${base}agents?ref=v1`]: { status: 403 } }) }), /HTTP 403/);
+  assert.equal(await fetchProfileDir(ref, { projectRoot: dir, env, fetchImpl: fakeFetch({}) }), out);
 });

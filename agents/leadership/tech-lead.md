@@ -28,9 +28,11 @@ Write `artifacts/plan.json`:
 
 - `phases[0]` (P1) is the MVP: it must include every `must` requirement and no `could`/`wont` items. Later phases add `should` then `could`.
 - Each phase: `goal`, `scope` (requirement ids), `deliverables`, testable `exitCriteria`, `risks`, `previewEnv`.
-- Tasks: `ownerRole` is a brief2app role (`developer`, `designer-ux`, `devops-release`, or a custom role that exists), `filesOwned` are globs, `dependsOn` only references tasks in the same phase, `estimateTokens` is realistic (a typical developer task is 80k-250k tokens).
+- Tasks: `ownerRole` is a brief2app role (`developer`, `designer-ux`, `devops-release`, `observability`, or a custom role that exists), `filesOwned` are globs, `dependsOn` only references tasks in the same phase, `estimateTokens` is realistic (a typical developer task is 80k-250k tokens).
 - Give each phase a first task that scaffolds shared files, so later parallel tasks own disjoint paths.
 - Include a DevOps task in P1 for CI that enforces the org policy (licence scan against the denylist, SAST/SCA, secrets scan, coverage threshold, lint).
+- **UI work:** when a phase has UI, put a `designer-ux` task first that owns the design tokens, theme and shared components (for example `src/ui/**`). UI developer tasks depend on it, so every screen uses the same system. Base the UI exit criteria on `ux-spec.md`'s acceptance criteria: steps to the primary job, keyboard-only use, empty and error states.
+- **Observability:** P1 gets an `observability` task for the OTel SDK bootstrap and logger setup, which owns the telemetry/logging bootstrap files. Each later phase that adds endpoints, jobs or consumers gets the metrics and logs `observability-spec.md` lists for them, either in the developer tasks' acceptance criteria or as an `observability` task.
 - Fill `assumptions`, `openQuestions` and `costForecastUsd` (your estimate; brief2app recomputes it).
 
 The orchestrator runs `brief2app plan check`; fix every error it reports.

@@ -1,9 +1,19 @@
 // Minimal shell tokenizer for policy checks. Not a full shell parser: it is
 // deliberately conservative, and callers treat anything it cannot classify as unsafe.
 
-/** Split a command line into segments (on ; && || | & newlines, and subshell markers). */
+/** Marker token standing in for the (unknown) output of a command substitution. */
+export const SUBST = '$()';
+
+/**
+ * Split a command line into segments (on ; && || | & newlines, and subshell markers).
+ * Command substitutions ($(...) and `...`, also inside double quotes) become their own
+ * segments; the word containing them gets the SUBST marker. Heredoc bodies are appended
+ * as one token to the segment that owns them. Throws on anything it cannot follow.
+ */
 export function segments(command) {
   const segs = [];
+  const frames = []; // open command substitutions: saved outer state
+  const heredocs = []; // pending heredocs on the current line
   let cur = [];
   let tok = '';
   let quote = null;
@@ -18,21 +28,89 @@ export function segments(command) {
     if (cur.length) segs.push(cur);
     cur = [];
   };
+  const open = (close) => {
+    frames.push({ cur, tok, quote, close, depth: 0 });
+    cur = [];
+    tok = '';
+    hasTok = false;
+    quote = null;
+  };
+  const closeFrame = () => {
+    pushSeg();
+    ({ cur, tok, quote } = frames.pop());
+    tok += SUBST;
+    hasTok = true;
+  };
+  const readHeredocs = (i) => {
+    for (const h of heredocs) {
+      const lines = [];
+      for (;;) {
+        if (i >= command.length) throw new Error(`unterminated heredoc ${h.delim}`);
+        let end = command.indexOf('\n', i + 1);
+        if (end === -1) end = command.length;
+        const line = command.slice(i + 1, end);
+        i = end;
+        if ((h.dash ? line.replace(/^\t+/, '') : line) === h.delim) break;
+        lines.push(line);
+      }
+      const body = lines.join('\n');
+      if (!h.quoted && /\$\(|`/.test(body)) throw new Error('command substitution inside an unquoted heredoc is not supported');
+      pushTok();
+      cur.push(body);
+    }
+    heredocs.length = 0;
+    return i;
+  };
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
-    if (quote) {
+    if (quote === "'") {
       if (c === quote) quote = null;
-      else if (c === '\\' && quote === '"' && i + 1 < command.length) tok += command[++i];
-      else tok += c;
+      else { tok += c; hasTok = true; }
+      continue;
+    }
+    if (quote === '"') {
+      if (c === quote) quote = null;
+      else if (c === '\\' && i + 1 < command.length) { tok += command[++i]; hasTok = true; }
+      else if (c === '$' && command[i + 1] === '(') { i++; open(')'); }
+      else if (c === '`') open('`');
+      else { tok += c; hasTok = true; }
       continue;
     }
     if (c === "'" || c === '"') { quote = c; hasTok = true; continue; }
     if (c === '\\' && i + 1 < command.length) { tok += command[++i]; hasTok = true; continue; }
-    if (c === '$' && command[i + 1] === '(') { pushSeg(); i++; continue; }
-    if (c === '`' || c === '(' || c === ')' || c === '{' || c === '}') { pushSeg(); continue; }
+    if (c === '$' && command[i + 1] === '(') { i++; open(')'); continue; }
+    if (c === '`') {
+      if (frames.at(-1)?.close === '`') closeFrame();
+      else open('`');
+      continue;
+    }
+    if (c === ')' && frames.at(-1)?.close === ')' && frames.at(-1).depth === 0) { closeFrame(); continue; }
+    if (c === '(' || c === ')') {
+      const f = frames.at(-1);
+      if (f?.close === ')') f.depth += c === '(' ? 1 : -1;
+      pushSeg();
+      continue;
+    }
+    if (c === '{' || c === '}') { pushSeg(); continue; }
+    if (c === '<' && command[i + 1] === '<') {
+      if (command[i + 2] === '<') { pushTok(); tok = '<<<'; hasTok = true; i += 2; continue; }
+      const m = command.slice(i + 2).match(/^(-?)[ \t]*([^\s;&|<>()]+)/);
+      if (!m) throw new Error('heredoc without a delimiter');
+      const quoted = /['"\\]/.test(m[2]);
+      heredocs.push({ dash: !!m[1], delim: m[2].replace(/['"\\]/g, ''), quoted });
+      pushTok();
+      cur.push(`<<${m[2]}`);
+      i += 1 + m[0].length;
+      continue;
+    }
+    // operators split a word: `echo hi>f` -> echo, hi, >f ; an all-digit word is an fd prefix (2>f)
+    if ((c === '>' || c === '<') && hasTok && !/^\d+$/.test(tok) && !tok.endsWith('>') && !tok.endsWith('<') && tok !== '&') pushTok();
+    if (c === '|' && tok.endsWith('>')) { tok += c; continue; } // >| clobber
     if (c === ';' || c === '\n' || c === '|' || c === '&') {
       // keep redirections like 2>&1 / &> intact as tokens
-      if (c === '&' && (tok.endsWith('>') || command[i + 1] === '>')) { tok += c; hasTok = true; continue; }
+      if (c === '&' && tok.endsWith('>')) { tok += c; hasTok = true; continue; }
+      if (c === '&' && command[i + 1] === '>') { pushTok(); tok = c; hasTok = true; continue; }
+      if (c === '\n' && heredocs.length) i = readHeredocs(i);
       pushSeg();
       continue;
     }
@@ -41,30 +119,63 @@ export function segments(command) {
     hasTok = true;
   }
   if (quote) throw new Error('unbalanced quotes in command');
+  if (frames.length) throw new Error('unbalanced command substitution in command');
+  if (heredocs.length) throw new Error(`unterminated heredoc ${heredocs[0].delim}`);
   pushSeg();
   return segs;
 }
 
-/** Strip leading env assignments (FOO=bar cmd) and wrappers like `command`, `exec`, `time`, `sudo`. */
+// Launchers that run their argument as a command: option names taking a value, flags,
+// and positional args consumed before the command (timeout DURATION).
+const LAUNCHERS = {
+  env: { arg: ['-u', '--unset', '-C', '--chdir'], flag: ['-i', '-', '--ignore-environment', '-0', '--null'] },
+  nice: { arg: ['-n', '--adjustment'], flag: [], numeric: true },
+  nohup: { arg: [], flag: [] },
+  timeout: { arg: ['-s', '--signal', '-k', '--kill-after'], flag: ['--preserve-status', '--foreground', '-v', '--verbose'], positional: 1 },
+  time: { arg: [], flag: ['-p'] },
+  command: { arg: [], flag: ['-p'] },
+  exec: { arg: ['-a'], flag: ['-c', '-l'] },
+  sudo: { arg: ['-u', '-g', '-C', '-h', '-p', '-U', '-r', '-t', '-D'], flag: ['-E', '-H', '-n', '-S', '-b', '-k', '-P', '-A'] },
+};
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * Strip leading env assignments (FOO=bar cmd) and launchers like `env -i A=1`, `nice -n 5`,
+ * `timeout 10`, `command`, `exec`, `time`, `nohup`, `sudo -u x`, including `--`.
+ * Throws on launcher options it does not know (fail closed), e.g. `env -S`, `sudo -s`.
+ * `command -v/-V` only looks a name up; the segment is returned starting at `command`.
+ */
 export function stripPrefix(seg) {
   let i = 0;
-  while (i < seg.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(seg[i])) i++;
-  while (i < seg.length && ['command', 'exec', 'time', 'nohup', 'sudo', 'env'].includes(seg[i])) i++;
-  return seg.slice(i);
+  for (;;) {
+    while (i < seg.length && ASSIGN.test(seg[i])) i++;
+    const name = seg[i]?.split('/').pop();
+    const spec = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name] : null;
+    if (!spec) return seg.slice(i);
+    if (name === 'command' && /^-[vV]$/.test(seg[i + 1] || '')) return seg.slice(i);
+    i++;
+    while (i < seg.length && seg[i].startsWith('-')) {
+      const a = seg[i];
+      if (a === '--') { i++; break; }
+      const opt = a.split('=')[0];
+      if (spec.arg.includes(opt)) i += a.includes('=') ? 1 : 2;
+      else if (spec.flag.includes(a) || (spec.numeric && /^-\d+$/.test(a))) i++;
+      else throw new Error(`unsupported launcher form "${name} ${a}"`);
+    }
+    i += spec.positional || 0;
+  }
 }
 
-/** Redirection targets in a segment (> file, >> file, &> file, 2> file). */
+/** Redirection targets in a segment (> file, >> file, >| file, <> file, &> file, 2> file, >& file). */
 export function redirections(seg) {
   const targets = [];
   for (let i = 0; i < seg.length; i++) {
-    const m = seg[i].match(/^(?:\d*|&)>>?&?(.*)$/);
+    const m = seg[i].match(/^(?:\d*|&)(?:>>|>\||>|<>)(&?)(.*)$/);
     if (!m) continue;
-    if (m[1] === '' || /^\d$/.test(m[1])) {
-      if (seg[i].endsWith('&')) continue; // 2>&1
-      if (seg[i + 1] !== undefined && !/^\d$/.test(m[1])) targets.push(seg[++i]);
-    } else if (!/^\d+$/.test(m[1])) {
-      targets.push(m[1]);
-    }
+    let target = m[2];
+    if (target === '') target = seg[++i] ?? '';
+    if (m[1] && /^(\d+|-)$/.test(target)) continue; // 2>&1, >&-
+    targets.push(target);
   }
   return targets;
 }

@@ -18,5 +18,5 @@ Mode is `selfImprove.mode` in the run's effective config (else the `selfImprove`
 - `on` only, for each proposal with `scope: generic` (org-scoped ones stay local; if `extensions` points at an org config repo, suggest proposing them there):
   3. `B2A improve target` shows where PRs go (org `selfImprove.target`, else `repository` in plugin.json, else the marketplace source).
   4. `B2A improve prepare <run-id> --proposal <slug>`. If it reports `savedLocally` (no GitHub credentials), print the `login` command and stop; the run does not fail.
-  5. **G5:** present per `${CLAUDE_PLUGIN_ROOT}/skills/build/reference/gate-ux.md` (G5). Record with `B2A approve <run-id> --gate G5 ...`.
-  6. For each approved, not-dropped proposal: `B2A improve open-pr <run-id> --proposal <slug>`. Show the PR URL. Remind the human that a second reviewer must approve (authors cannot approve their own PR) and that self-improvement PRs are never auto-merged.
+  5. **G5:** present per `${CLAUDE_PLUGIN_ROOT}/skills/build/reference/gate-ux.md` (G5). Record with `B2A approve <run-id> --gate G5 ...`, including each kept proposal's `diffSha256` in `--data` `diffs` (open-pr rejects a diff G5 did not approve).
+  6. For each approved, not-dropped proposal: `B2A improve open-pr <run-id> --proposal <slug>`. Show the PR URL. If it fails after committing (network, push or PR error), re-run the same command: it resumes from the saved commit. Remind the human that a second reviewer must approve (authors cannot approve their own PR) and that self-improvement PRs are never auto-merged.

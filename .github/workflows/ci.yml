@@ -79,3 +79,15 @@ jobs:
         run: |
           node "$GITHUB_WORKSPACE/bin/brief2app.mjs" config show --user-org-config "" > effective.json
           node -e 'const e=require("./effective.json"); if (e.sources[0].layer!=="defaults"||!e.provenance["budgets.perRunUsdMax"]) process.exit(1); console.log(JSON.stringify(e.sources))'
+
+  # Single stable required-check name for branch protection (matrix job names include the Node version).
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [test, plugin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "test=${{ needs.test.result }} plugin=${{ needs.plugin.result }}"
+          [ "${{ needs.test.result }}" = success ] && [ "${{ needs.plugin.result }}" = success ]

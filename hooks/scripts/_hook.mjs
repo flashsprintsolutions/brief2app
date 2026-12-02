@@ -2,6 +2,7 @@
 // Hooks must be fast (<200ms), read only local files, never use the network.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { appendJsonl } from '../../lib/fsutil.mjs';
 
 export function readInput(stdin = 0) {
@@ -77,4 +78,4 @@ export async function runHook(decide, { failClosed }) {
   process.exit(result.exitCode);
 }
 
-export const isMain = (metaUrl) => process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(metaUrl).pathname);
+export const isMain = (metaUrl) => process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(metaUrl));

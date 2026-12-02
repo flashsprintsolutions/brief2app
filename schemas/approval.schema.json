@@ -14,6 +14,10 @@
     "timestamp": { "type": "string", "format": "date-time" },
     "pluginVersion": { "type": "string" },
     "phase": { "type": "string" },
-    "data": { "type": "object" }
-  }
+    "data": { "type": "object" },
+    "upstream": { "type": "object", "additionalProperties": { "type": "string" } }
+  },
+  "if": { "properties": { "gate": { "const": "G3" } } },
+  "then": { "properties": { "phase": true }, "required": ["phase"] },
+  "else": { "not": { "properties": { "phase": true }, "required": ["phase"] } }
 }

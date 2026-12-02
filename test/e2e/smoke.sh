@@ -28,8 +28,9 @@ for _ in $(seq "$MAX_ROUNDS"); do
   C "/brief2app:build --resume $RUN"
 done
 B status "$RUN"
-node -e "const s=require('./.brief2app/runs/$RUN/run-state.json'); if (!['done','awaiting_approval'].includes(s.status)) { console.error('run status', s.status); process.exit(1) }"
-# Done runs: the generated app's own test suite must pass.
-if [ "$(node -p "require('./.brief2app/runs/$RUN/run-state.json').status")" = done ] && [ -f package.json ]; then
+# The run must finish; a run still awaiting approval after MAX_ROUNDS is a failure.
+node -e "const s=require('./.brief2app/runs/$RUN/run-state.json'); if (s.status !== 'done') { let g = ''; try { g = ' pending gate ' + JSON.stringify(require('./.brief2app/runs/$RUN/pending-gate.json')) } catch {} console.error('run status', s.status + g); process.exit(1) }"
+# The generated app's own test suite must pass.
+if [ -f package.json ]; then
   npm ci && npm test
 fi

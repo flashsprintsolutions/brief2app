@@ -10,7 +10,7 @@ Rules for the file:
 - **Merging:** objects deep-merge and arrays replace.
 - **`extends`** takes another ref, up to 3 levels deep. Cycles are rejected.
 - **No secrets.** Values that look like secrets are rejected. Name the secret manager instead (`cloud.secrets`).
-- **Validate:** `/brief2app:config validate <ref>` checks the file. `/brief2app:config show` prints the effective config, with the layer each key came from.
+- **Validate:** a local file: `/brief2app:config validate <path>` (schema check of that one file). A remote ref (`github:`/`https://`): `/brief2app:config validate --org-config <ref>`, which fetches it, follows `extends` and validates the merged result. `/brief2app:config show` prints the effective config, with the layer each key came from.
 
 ## 2. Point installs at it
 

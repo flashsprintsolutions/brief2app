@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpProject } from './helpers.mjs';
-import { prepare, openPr } from '../lib/improve.mjs';
+import { prepare, openPr, checkEnv, currentDiff } from '../lib/improve.mjs';
 
 function recorder(fail = {}) {
   const calls = [];
   const exec = (cmd, args, opts = {}) => {
-    calls.push({ cmd, args, env: opts.env });
+    calls.push({ cmd, args, env: opts.env, cwd: opts.cwd });
     const key = `${cmd} ${args[0]} ${args[1] ?? ''}`.trim();
     for (const [k, v] of Object.entries(fail)) {
       if (key.startsWith(k)) {
@@ -16,6 +16,7 @@ function recorder(fail = {}) {
       }
     }
     if (cmd === 'git' && args.includes('diff')) return 'diff --git a/x b/x\n+line\n';
+    if (cmd === 'git' && args.includes('rev-parse')) return 'abc123\n';
     if (cmd === 'gh' && args[0] === 'pr') return 'https://github.com/up/brief2app/pull/7\n';
     return 'ok';
   };
@@ -58,4 +59,52 @@ test('openPr: fork push with --head owner:branch, retries without labels', () =>
   assert.ok(calls.some((a) => a[0] === 'repo' && a[1] === 'fork'));
   assert.ok(calls.some((a) => a.includes('https://github.com/me/brief2app.git')));
   assert.ok(calls.filter((a) => a[0] === 'pr').at(-1).includes('me:improve/x'));
+});
+
+test('prepare: patch-controlled checks run without credentials', (t) => {
+  const tmp = tmpProject(t);
+  process.env.GH_TOKEN = 'ambient';
+  process.env.NPM_TOKEN = 'npm';
+  t.after(() => delete process.env.NPM_TOKEN);
+  const { exec, calls } = recorder();
+  prepare({ target: 'up/brief2app', proposal: { slug: 'x', patch: 'p' }, creds: { token: 'tkn' }, exec, tmpRoot: tmp });
+  const checks = calls.filter((c) => c.cwd);
+  assert.equal(checks.length, 3);
+  for (const c of checks) {
+    assert.ok(!Object.values(c.env).some((v) => ['tkn', 'ambient', 'npm'].includes(v)), `${c.cmd} gets no token`);
+    assert.ok(c.env.GH_CONFIG_DIR && !c.env.GH_CONFIG_DIR.includes('.config'));
+  }
+  assert.deepEqual(Object.keys(checkEnv({ PATH: '/bin', GITHUB_TOKEN: 'x', AWS_ACCESS_KEY_ID: 'y', SSH_AUTH_SOCK: 's' }, '/e')).sort(), ['GH_CONFIG_DIR', 'GIT_TERMINAL_PROMPT', 'PATH']);
+});
+
+test('openPr: push authenticates via per-command gh credential helper, no token in argv/URL', () => {
+  const { exec, calls } = recorder();
+  openPr({ dir: '/w', branch: 'b', target: 'up/r', fork: null, title: 't', body: 'b', creds: { token: 'tkn' }, exec });
+  const push = calls.find((c) => c.args.includes('push'));
+  assert.deepEqual(push.args.slice(2, 6), ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential']);
+  assert.equal(push.env.GH_TOKEN, 'tkn');
+  assert.ok(!calls.some((c) => c.args.join(' ').includes('tkn')));
+});
+
+test('openPr: resumable; saves commit/pushed/url and skips finished steps on retry', () => {
+  const saved = [];
+  const state = {};
+  const flaky = recorder({ 'gh pr': 'network down' });
+  assert.throws(() => openPr({ dir: '/w', branch: 'b', target: 'up/r', fork: null, title: 't', body: 'b', creds: {}, exec: flaky.exec, state, save: (s) => saved.push({ ...s }) }));
+  assert.deepEqual(state, { commit: 'abc123', pushed: true });
+  assert.equal(saved.length, 2);
+  const { exec, calls } = recorder();
+  assert.equal(openPr({ dir: '/w', branch: 'b', target: 'up/r', fork: null, title: 't', body: 'b', creds: {}, exec, state }), 'https://github.com/up/brief2app/pull/7');
+  assert.deepEqual(calls.map((c) => c.args[0] === '-C' ? c.args[2] : c.args[0]), ['pr']);
+  assert.equal(openPr({ dir: '/w', branch: 'b', target: 'up/r', fork: null, title: 't', body: 'b', creds: {}, exec, state }), state.url);
+  assert.equal(calls.length, 1, 'already opened: no more calls');
+});
+
+test('currentDiff: staged before commit, the saved commit after; rejects a moved HEAD', () => {
+  const { exec, calls } = recorder();
+  currentDiff('/w', undefined, exec);
+  assert.deepEqual(calls.at(-1).args, ['-C', '/w', 'diff', '--cached']);
+  currentDiff('/w', 'abc123', exec);
+  assert.deepEqual(calls.at(-1).args, ['-C', '/w', 'diff', 'abc123^', 'abc123']);
+  assert.throws(() => currentDiff('/w', 'other', exec), /not the prepared commit/);
 });

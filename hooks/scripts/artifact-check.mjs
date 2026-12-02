@@ -48,7 +48,10 @@ export function checkResult(result, profile, { runDir, projectRoot }) {
     }
     if (!out.schema) continue;
     for (const abs of matches) {
-      if (!abs.endsWith('.json')) continue;
+      if (!abs.endsWith('.json')) {
+        errors.push(`${path.basename(abs)} matches "${out.artifact}", which must be a JSON file validated by ${out.schema}`);
+        continue;
+      }
       let data;
       try {
         data = JSON.parse(fs.readFileSync(abs, 'utf8'));

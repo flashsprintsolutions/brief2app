@@ -53,9 +53,9 @@ Every brief2app subagent ends with a JSON block (`agent-result.schema.json`). Th
 
 At `gate:G1` … `gate:G5` follow `reference/gate-ux.md` exactly:
 
-1. `B2A gate <run-id> <G> [--phase P]`. If `ready: false`, show `errors`, fix by re-running the responsible step, and stop if you cannot.
+1. `B2A gate <run-id> <G> [--phase P] --session "${CLAUDE_SESSION_ID}"`. If `ready: false`, show `errors`, fix by re-running the responsible step, and stop if you cannot.
 2. **Interactive:** present the artifact as described in `gate-ux.md` and ask *Approve / Approve with changes / Reject* with `AskUserQuestion`. Then `B2A approve <run-id> --gate <G> [--phase P] --decision <...> [--comment "..."]`.
-3. **Headless** (`--headless`, or `AskUserQuestion` unavailable): the `gate` call already wrote `pending-gate.json` and set `awaiting_approval`. Print its `instructions` and **end the session** (exit 0).
+3. **Headless** (`--headless`, or `AskUserQuestion` unavailable): the `gate` call already wrote `pending-gate.json` and set `awaiting_approval`. If the run was not started with `--headless` (the tool is just unavailable here), call step 1 as `B2A gate <run-id> <G> [--phase P] --session "${CLAUDE_SESSION_ID}" --headless` so the CLI also releases this session's lock; do **not** call `finish` (it clears the active run). Print `instructions` and **end the session** (exit 0). The approver records the decision and resumes with `--resume <run-id>`.
 
 Decisions:
 - *Approve* → continue.
@@ -66,7 +66,7 @@ Editing an approved artifact invalidates that approval and every downstream appr
 
 ## Finish
 
-When `next` is `null` (or the human stops): `B2A finish <run-id>` writes `run-summary.md` and releases the lock. Show the summary path, total cost and gate decisions.
+When `next` is `null` (or the human stops): `B2A finish <run-id> --session "${CLAUDE_SESSION_ID}"` writes `run-summary.md` and releases the lock. Show the summary path, total cost and gate decisions.
 
 ## References
 

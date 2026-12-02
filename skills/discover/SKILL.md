@@ -13,4 +13,4 @@ allowed-tools: Read, Agent, AskUserQuestion, Bash(B2A_DEPS_DIR="${CLAUDE_PLUGIN_
 2. `B2A step <run-id> discovery running`, then follow the **discovery** step in `${CLAUDE_PLUGIN_ROOT}/skills/build/reference/phases.md`.
 3. `B2A gaps normalize <run-id>`, `B2A step <run-id> discovery done`.
 4. Show `B2A gaps list <run-id>` grouped by recommended priority, with source, confidence, skeptic verdict and verification. Persona items are opinions; `unverified`/`assumption` items have no evidence.
-5. Tell the human they can continue to requirements and planning with `/brief2app:build --resume <run-id>`. Otherwise `B2A finish <run-id>`.
+5. Tell the human they can continue to requirements and planning with `/brief2app:build --resume <run-id>`. Otherwise `B2A finish <run-id> --session "${CLAUDE_SESSION_ID}"`.
