@@ -221,6 +221,7 @@ test('extends list merges each base in order; relative refs resolve against a re
   assert.equal(relativeToRemote(gh, 'stacks/node.yaml'), 'github:acme/std/brief2app/stacks/node.yaml@v2');
   assert.equal(relativeToRemote(gh, './stacks/node.yaml#sha256=' + 'a'.repeat(64)), `github:acme/std/brief2app/stacks/node.yaml@v2#sha256=${'a'.repeat(64)}`);
   assert.equal(relativeToRemote(gh, 'github:other/x/y.yaml'), 'github:other/x/y.yaml');
+  assert.equal(relativeToRemote(gh, 'C:/policies/base.yaml'), 'C:/policies/base.yaml');
   assert.throws(() => relativeToRemote(gh, '../../../etc.yaml'), /escapes/);
   const url = parseRef('https://cfg.example.com/a/org.yaml', dir);
   assert.equal(relativeToRemote(url, 'stacks/node.yaml'), 'https://cfg.example.com/a/stacks/node.yaml');
