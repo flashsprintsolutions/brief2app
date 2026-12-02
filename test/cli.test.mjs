@@ -195,7 +195,7 @@ test('ci commands', (t) => {
   }
   assert.equal(cli(ROOT, ['ci', 'check-repository'], { GITHUB_REPOSITORY: 'someone/fork' }).code, 1);
   assert.equal(cli(ROOT, ['ci', 'check-repository'], { GITHUB_REPOSITORY: 'flashsprintsolutions/brief2app' }).code, 0);
-  const results = write(path.join(root, 'r.json'), JSON.stringify({ cases: [{ name: 'a', score: 0.5 }, { name: 'b', score: 1 }] }));
+  const results = write(path.join(root, 'r.json'), JSON.stringify({ cases: [{ name: 'a', aggregates: { score: 0.5 } }, { name: 'b', aggregates: { score: 1 } }] }));
   const base = write(path.join(root, 'b.json'), JSON.stringify({ cases: [{ name: 'a', score: 0.9 }, { name: 'b', score: 1 }] }));
   const cmp = cli(ROOT, ['ci', 'compare-evals', '--results', results, '--baseline', base]);
   assert.equal(cmp.code, 1);

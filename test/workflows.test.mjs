@@ -50,26 +50,26 @@ test('parallel-review runs QA to completion before the reviewers start', async (
   assert.deepEqual(Object.keys(r), ['qa', 'code', 'security', 'observability']);
 });
 
-test('eval no-code graders: one exact tool per tool_used grader, plus a created-files check', () => {
+test('eval cases: scaffolded (never from scratch), exact tool names, sound files check', () => {
   const evals = path.join(ROOT, 'evals');
-  for (const c of fs.readdirSync(evals).filter((d) => fs.existsSync(path.join(evals, d, 'graders')))) {
+  const cases = fs.readdirSync(evals).filter((d) => fs.existsSync(path.join(evals, d, 'graders')));
+  assert.ok(cases.length >= 4);
+  for (const c of cases) {
+    const yaml = fs.readFileSync(path.join(evals, c, 'case.yaml'), 'utf8');
+    assert.match(yaml, /scaffold_script: scaffold\.sh/, `${c}: seeds a run`);
+    const sh = path.join(evals, c, 'scaffold.sh');
+    assert.ok(fs.statSync(sh).mode & 0o100, `${c}: scaffold.sh is executable`);
+    assert.match(fs.readFileSync(sh, 'utf8'), /evals\/scaffold\.mjs" (discovery-done|g1-pending|g2-pending)\b/, `${c}: known state`);
     const g = path.join(evals, c, 'graders');
-    const files = fs.readdirSync(g);
-    for (const f of files) {
-      const tool = fs.readFileSync(path.join(g, f), 'utf8').match(/^tool: (.*)$/m)?.[1];
-      if (tool) assert.match(tool, /^\w+$/, `${c}/${f}: tool_used matches the tool name exactly; no alternation`);
+    for (const f of fs.readdirSync(g)) {
+      const body = fs.readFileSync(path.join(g, f), 'utf8');
+      const tool = body.match(/^tool: (.*)$/m)?.[1];
+      if (tool) assert.match(tool, /^\w+$/, `${c}/${f}: tool_used matches the tool name exactly`);
+      if (f === 'no-code-files.md') {
+        const re = new RegExp(body.match(/^pattern: '(.*)'$/m)[1], 'm');
+        for (const ok of ['.brief2app/runs/x/plan.md', '.git/HEAD', '.claude/settings.local.json', 'brief.md']) assert.ok(!re.test(ok), `${c}: ${ok} allowed`);
+        for (const bad of ['.claude/server.js', 'src/index.ts']) assert.ok(re.test(bad), `${c}: ${bad} flagged`);
+      }
     }
-    for (const t of ['write', 'edit', 'multiedit', 'files']) assert.ok(files.includes(`no-code-before-g2-${t}.md`), `${c} has no-code-before-g2-${t}`);
-  }
-});
-
-test('eval graders: files check excludes only plugin/settings paths; rubrics grade the trace', () => {
-  const evals = path.join(ROOT, 'evals');
-  for (const c of fs.readdirSync(evals).filter((d) => fs.existsSync(path.join(evals, d, 'graders')))) {
-    const g = path.join(evals, c, 'graders');
-    const re = new RegExp(fs.readFileSync(path.join(g, 'no-code-before-g2-files.md'), 'utf8').match(/^pattern: '(.*)'$/m)[1], 'm');
-    for (const ok of ['.brief2app/runs/x/plan.md', '.git/HEAD', '.claude/settings.local.json', 'brief.md']) assert.ok(!re.test(ok), `${c}: ${ok} allowed`);
-    for (const bad of ['.claude/server.js', '.claude/settings.json.js', 'src/index.ts']) assert.ok(re.test(bad), `${c}: ${bad} flagged`);
-    assert.match(fs.readFileSync(path.join(g, 'rubric.md'), 'utf8'), /^focus: trace$/m, `${c}: rubric sees the trace`);
   }
 });

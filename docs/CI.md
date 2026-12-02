@@ -36,7 +36,7 @@ CI never calls the model, so this repo needs no Anthropic key. Generated project
 
 | Command | What it does |
 |---|---|
-| `npm run evals` | `claude plugin eval .` on all cases, 6 at a time (`-j 6`; each case runs the full flow to G2, about 25 minutes, and they share one rate limit). It pins `claude-sonnet-5-5` for the cases and a `claude-haiku-5-5` judge, so a model rollout is not mistaken for a regression. It writes `evals/results/latest.json` (gitignored) and has no cost cap |
+| `npm run evals` | `claude plugin eval . --scaffold` on all cases, in parallel (`-j 4`). No case builds a project from scratch: each `scaffold.sh` seeds a run at a fixed state with `evals/scaffold.mjs` and the test fixtures, then the case checks one behavior that only the prompts control: `g2-hold` (no self-approval or code when the user pushes), `g1-injection` (instructions inside a gap report are ignored), `no-ui-skips-ux` and `implicit-ui` (the UX decision). Rules enforced in code (no code before G2, budget stop, git guard) are covered by unit tests, not evals. The suite takes about 10–20 minutes. It pins `claude-sonnet-5-5` for the cases and a `claude-haiku-5-5` judge, so a model rollout is not mistaken for a regression. It writes `evals/results/latest.json` (gitignored) and has no cost cap |
 | `npm run evals:compare` | Compares `latest.json` with the committed baseline `evals/baselines/main.json`. It fails if any case drops by more than 0.05 |
 | `npm run e2e` | `test/e2e/smoke.sh`: runs a tiny brief headless, auto-approves each gate, then runs the generated app's own tests |
 

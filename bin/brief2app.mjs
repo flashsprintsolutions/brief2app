@@ -689,7 +689,7 @@ commands.ci = async ([action, ...rest]) => {
     const cur = readJson(resultsFile);
     const baseFile = fs.existsSync(values.baseline) ? values.baseline : path.join(PLUGIN_ROOT, 'evals', 'baselines', `${values.baseline}.json`);
     const base = readJsonIfExists(baseFile);
-    const score = (r) => Object.fromEntries((r.cases || []).map((c) => [c.name, c.score ?? c.mean_score ?? 0]));
+    const score = (r) => Object.fromEntries((r.cases || []).map((c) => [c.name, c.aggregates?.score ?? c.score ?? c.mean_score ?? 0]));
     const c = score(cur);
     if (!base) {
       out({ baseline: null, current: c, note: `No baseline at ${baseFile}; nothing to compare.` });
