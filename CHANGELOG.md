@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.25.0...brief2app--v0.26.0) (2026-12-08)
+
+
+### Features
+
+* orchestrator reruns infra flakes itself and opens a root-cause fix for every flake ([#76](https://github.com/flashsprintsolutions/brief2app/issues/76)) ([41e4461](https://github.com/flashsprintsolutions/brief2app/commit/41e4461fe73065896a2c4d9023310bb47e6b51b8))
+
 ## [0.25.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.24.1...brief2app--v0.25.0) (2026-12-08)
 
 
