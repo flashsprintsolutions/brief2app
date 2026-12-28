@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.32.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.31.0...brief2app--v0.32.0) (2026-12-28)
+
+
+### Features
+
+* **engines:** the plugin installs and updates its code-graph engines at pinned, integrity-checked versions ([#109](https://github.com/flashsprintsolutions/brief2app/issues/109)) ([da163d7](https://github.com/flashsprintsolutions/brief2app/commit/da163d700fb6ddd68fb40402c29a0e104f30a0b1))
+* **qa,retro:** QA runs the affected set from nx/jest/vitest and reads CI for full suites; retro proposals cite measured cost data ([#108](https://github.com/flashsprintsolutions/brief2app/issues/108)) ([71bbbd9](https://github.com/flashsprintsolutions/brief2app/commit/71bbbd95c107d65a5ac19f710b0f8a90aeb464fd))
+
+
+### Bug Fixes
+
+* **guard:** allow gh label create and edit on the run's repos ([#111](https://github.com/flashsprintsolutions/brief2app/issues/111)) ([a39c0be](https://github.com/flashsprintsolutions/brief2app/commit/a39c0be93949924fa54cbf3d817540c487d3bbbf))
+* **watch-prs:** exit at start when a PR already needs action ([#110](https://github.com/flashsprintsolutions/brief2app/issues/110)) ([2b85714](https://github.com/flashsprintsolutions/brief2app/commit/2b85714ad18232cdc34256e0e8c8fdc50bc42d23))
+
 ## [0.31.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.30.0...brief2app--v0.31.0) (2026-12-28)
 
 
