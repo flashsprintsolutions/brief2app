@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.33.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.32.0...brief2app--v0.33.0) (2026-12-28)
+
+
+### Features
+
+* **pr:** require a reply in each review thread before a fix round is done ([#113](https://github.com/flashsprintsolutions/brief2app/issues/113)) ([f366620](https://github.com/flashsprintsolutions/brief2app/commit/f3666206a664e9789557f2358036e6a858760c57))
+
+
+### Bug Fixes
+
+* **guard:** refuse gh placeholders and brace expansion in writes; digest counts only thread replies ([#115](https://github.com/flashsprintsolutions/brief2app/issues/115)) ([f185342](https://github.com/flashsprintsolutions/brief2app/commit/f185342cb10d5a443e5824a915eaa3c82576f5f0))
+
 ## [0.32.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.31.0...brief2app--v0.32.0) (2026-12-28)
 
 
