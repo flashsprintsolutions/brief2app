@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.33.0...brief2app--v0.34.0) (2026-12-29)
+
+
+### Features
+
+* recommend ponytail and superpowers skills as companion plugins ([#116](https://github.com/flashsprintsolutions/brief2app/issues/116)) ([5dbab7e](https://github.com/flashsprintsolutions/brief2app/commit/5dbab7e6854fa82674984f09e1e6ce75cf79df56))
+
+
+### Bug Fixes
+
+* a review thread is done only when resolved, and add resolve-thread ([#118](https://github.com/flashsprintsolutions/brief2app/issues/118)) ([2ec7598](https://github.com/flashsprintsolutions/brief2app/commit/2ec75980e229b0c6bc83ef115ad69f26b7f80f26))
+
 ## [0.33.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.32.0...brief2app--v0.33.0) (2026-12-28)
 
 
