@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.43.2...brief2app--v0.44.0) (2027-01-02)
+
+
+### Features
+
+* **proof:** explain each log by the flow step it proves ([#159](https://github.com/flashsprintsolutions/brief2app/issues/159)) ([e95fc05](https://github.com/flashsprintsolutions/brief2app/commit/e95fc0566f16d94db15b2122027594153638b0ed))
+
 ## [0.43.2](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.43.1...brief2app--v0.43.2) (2027-01-02)
 
 
