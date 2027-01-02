@@ -411,6 +411,13 @@ test('before and after, api, script and ci: the test output on the base and on t
   assert.equal(beforeAfterParts(API.slice(API.indexOf('## Before and after'))).length, 1);
 });
 
+test('replaceImages takes the link around a thumbnail with it, so no link to a local file is left; null keeps both', () => {
+  const text = 'a [![Before: x](./b.png)](./b.png) c ![y](./y.png)';
+  assert.equal(replaceImages(text, (alt) => `*${alt}*`), 'a *Before: x* c *y*');
+  assert.equal(replaceImages(text, () => null), text);
+  assert.deepEqual(imageRefs(text).map((r) => r.dest), ['./b.png', './y.png']);
+});
+
 test('validateReport reads counts with thousands separators', () => {
   for (const [p, f, want] of [['13,877', '0', [13877, 0]], ['13_877', '1', [13877, 1]], ['13 877', '2,001', [13877, 2001]], ['8', '0', [8, 0]]]) {
     const r = ok(API.replace('Passed: 8', `Passed: ${p}`).replace('Failed: 0', `Failed: ${f}`), ['api']);

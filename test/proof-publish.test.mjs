@@ -206,7 +206,7 @@ test('publish: the Flow section lists the steps of every log first; a log withou
     '3. the seed script runs. Expect: 3 rows written. Log: "Screenshots"',
     '4. **not explained**: a log in "Screenshots"',
   ]);
-  assert.match(body, /#### Step 1: an Admin opens orders: GET \/orders\n\nExpect: the empty state\n\n\| Before \(main ccccccc\) \| After \(head aaaaaaa\) \|\n\| --- \| --- \|\n\| <pre>line 2: {3}x shows the empty state<\/pre> \| <pre>line 2: {3}v shows the empty state<\/pre> \|\n\nFull log:/);
+  assert.match(body, /#### Step 1: an Admin opens orders: GET \/orders\n\nExpect: the empty state\n\nBefore \(main ccccccc\):\n\n<pre>line 2: {3}x shows the empty state<\/pre>\n\nAfter \(head aaaaaaa\):\n\n<pre>line 2: {3}v shows the empty state<\/pre>\n/);
   assert.match(body, /### orders filter\n[\s\S]*\*\*Not explained:\*\* no step says which action this log shows\./);
 });
 

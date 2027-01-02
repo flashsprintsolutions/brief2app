@@ -63,7 +63,13 @@ test('capture: the test fails on the base worktree and passes on the head; outpu
   assert.deepEqual([part.setup, part.fault], ['UI base -> head with VITE_DATA_SOURCE=api; o/api at 4d5e6f7 from main, local MongoDB on 4017, seeded through the API', 'GET /value answers 500']);
   assert.match(md, /^## Before and after\n\nSetup: UI base -> head with VITE_DATA_SOURCE=api; o\/api at 4d5e6f7/);
   assert.match(md, /fault injected in the browser: GET \/value answers 500 \(produced by the evidence test, not the backend's behaviour\)/);
-  assert.match(md, /### value shows new\n\nTest: `sh check\.sh; .*` at [0-9a-f]{7} \(base [0-9a-f]{7}\)\n\nfault injected in the browser: [^\n]*\n\n\*\*Not explained:\*\* [^\n]*\n\n\| Before \([0-9a-f]{40} [0-9a-f]{7}\) \| After \(head [0-9a-f]{7}\) \|\n\| --- \| --- \|\n\| !\[Before: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-before-1\.png\) \| !\[After: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-after-1\.png\) \|\n\| exit 1, \d+\.\d s<br><pre>FAIL value is old<\/pre> \| exit 0, \d+\.\d s<br><pre>PASS value is new<\/pre> \|/);
+  assert.match(md, /### value shows new\n\nTest: `sh check\.sh; .*` at [0-9a-f]{7} \(base [0-9a-f]{7}\)\n\nfault injected in the browser: [^\n]*\n\n\*\*Not explained:\*\* [^\n]*\n\n<table>/);
+  // the pair fits the page: two half-width columns, each image a markdown link to its full size, no log inside the table
+  const table = md.slice(md.indexOf('<table>'), md.indexOf('</table>'));
+  assert.deepEqual(table.match(/<t[hd] width="50%"/g), ['<th width="50%"', '<th width="50%"', '<td width="50%"', '<td width="50%"']);
+  assert.match(table, /\n\n\[!\[Before: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-before-1\.png\)\]\(\.\.\/o__api__7\/capture\/1-before-1\.png\)\n\n<\/td><td width="50%" valign="top">\n\n\[!\[After: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-after-1\.png\)\]\(\.\.\/o__api__7\/capture\/1-after-1\.png\)\n\n<\/td><\/tr>/);
+  assert.doesNotMatch(table, /<pre>/);
+  assert.match(md, /<\/table>\n\nBefore \([0-9a-f]{40} [0-9a-f]{7}\), exit 1, \d+\.\d s:\n\n<pre>FAIL value is old<\/pre>\n\nAfter \(head [0-9a-f]{7}\), exit 0, \d+\.\d s:\n\n<pre>PASS value is new<\/pre>\n/);
   assert.deepEqual(validateReport(`# Verification report\n\nHead SHA: ${r.head}\nChange type: ui\nData: test\n\n## Commands run\n\n- \`sh check.sh\`: value\n\n## Results\n\nPassed: 1\nFailed: 0\n\n## Differences from the mocks\n\n- none found\n\n${md}`, { types: ['ui'], head: r.head, cfg: proofConfig({}), reportDir: path.join(r.runDir, 'artifacts', 'proof', 'task-1'), attachments: [...part.base.images, ...part.head.images].map((i) => path.join(dir, i.file)) }).errors, [], 'the rendered table passes validateReport');
 });
 
@@ -107,11 +113,12 @@ test('partProblems: the test must pass on the head and fail on the base, unless 
   assert.equal(runTest('sleep 5', { cwd: os.tmpdir(), timeoutSec: 0.2 }).timedOut, true);
 });
 
-test('render: backend parts show the two outputs side by side in one row, escaped so the table holds', () => {
+test('render: backend outputs are stacked outside any table, escaped', () => {
   const side = (sha, exit, output) => ({ sha, exit, timedOut: false, durationMs: 2100, output, outputSha256: sha256(output), images: [] });
   const part = { id: 1, title: 'keeps the note', test: 'npx jest orders', noBehaviourChange: false, base: { ref: 'origin/main', ...side('c'.repeat(40), 1, 'FAIL a | b\n<x> & y') }, head: side('a'.repeat(40), 0, 'PASS') };
   const md = renderBeforeAfter([part], { dir: '/d', reportDir: '/d' });
-  assert.match(md, /\| Before \(main ccccccc\) \| After \(head aaaaaaa\) \|\n\| --- \| --- \|\n\| <pre>FAIL a &#124; b<br>&lt;x&gt; &amp; y<\/pre> \| <pre>PASS<\/pre> \|\n\| exit 1, 2\.1 s \| exit 0, 2\.1 s \|/);
+  assert.match(md, /Before \(main ccccccc\), exit 1, 2\.1 s:\n\n<pre>FAIL a &#124; b<br>&lt;x&gt; &amp; y<\/pre>\n\nAfter \(head aaaaaaa\), exit 0, 2\.1 s:\n\n<pre>PASS<\/pre>/);
+  assert.doesNotMatch(md, /<table>|^\|/m, 'a log never sits in a table: one long line would widen the whole page');
   assert.equal(cellText('a|b\nc'), 'a&#124;b<br>c');
   const report = `# Verification report\n\nHead SHA: ${'a'.repeat(40)}\nChange type: api\nData: test\n\n## Commands run\n\n- \`npx jest orders\`: orders\n\n## Results\n\nPassed: 1\nFailed: 0\n\n## Tests\n\n- orders: passed\n\n${md}`;
   const ok = validateReport(report, { types: ['api'], head: 'a'.repeat(40), cfg: proofConfig({}), reportDir: '/d', attachments: [] });
@@ -154,7 +161,7 @@ test('capture: a later capture with the same title on the same head supersedes t
   assert.deepEqual(labelled, { part: 3, steps: 2, problems: [] });
   labelPart({ runDir: r.runDir, key: KEY, part: 2, steps: [{ action: 'read it again', expect: 'new' }] });
   assert.deepEqual(apply().errors, []);
-  assert.match(apply().text, /#### Step 1: read the &lt;value>\n\nExpect: new\n\n\| Before [^\n]*\n\| --- \| --- \|\n\| <pre>line 1: FAIL value is old<\/pre> \| <pre>line 1: PASS value is new<\/pre> \|\n\n#### Step 2: exit\n\nExpect: success\n\nProven by the status: exit 1 on [0-9a-f]{40}, exit 0 on the head\n\nFull log:[\s\S]*#### Step 3: read it again/);
+  assert.match(apply().text, /#### Step 1: read the &lt;value>\n\nExpect: new\n\nBefore \([0-9a-f]{40} [0-9a-f]{7}\):\n\n<pre>line 1: FAIL value is old<\/pre>\n\nAfter \(head [0-9a-f]{7}\):\n\n<pre>line 1: PASS value is new<\/pre>\n\n#### Step 2: exit\n\nExpect: success\n\nProven by the status: exit 1 on [0-9a-f]{40}, exit 0 on the head\n\nFull log:[\s\S]*#### Step 3: read it again/);
   assert.deepEqual(apply().flow.map((s) => s.action), ['read the <value>', 'exit', 'read it again']);
   const again = await cap('value');
   assert.equal(again.steps.length, 2, 'a re-capture with the same title keeps the labels');
