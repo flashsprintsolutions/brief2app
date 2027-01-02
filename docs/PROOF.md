@@ -4,7 +4,15 @@ Human request, 2026-12-31: developers must share proof of what they changed, a s
 
 ## What is required
 
-Every task PR has a `verification-report` artifact for its **current head commit**. A new push makes the earlier report stale, so a fix round publishes again before it returns.
+Every task PR has a `verification-report` artifact that still holds for its head.
+
+**A report stays valid across later commits** (human decision, 2027-01-02: "we don't need to re generate proof on every small fixes also like handling a review comment if there is no change which can impact the proof"). `proof publish --repo <worktree>` records the **proven files** in `proof-records.json`: the PR's changed files at that head (prose such as `*.md` aside, unless it is an eval prompt or a dependency manifest) and the test files the capture commands name. When the head moves, `proof check` and the digest compare the report's commit with the head (`gh api repos/<repo>/compare/<proof head>...<head>`):
+
+- no proven file changed (a review reply, a change elsewhere, a default-branch merge that leaves them alone): the report is **present**, with its `headSha` and the `commitsSince`; nothing is republished;
+- a proven file changed (a fix to it, even a lint fix, or a default-branch merge that brings a change to it): `proof-stale`, so capture and publish again for the head;
+- the report is also stale when there is nothing to compare: published without `--repo` at the head, from another run, as a PR comment, after rewritten history, or when GitHub lists 300 or more changed files.
+
+The check is by file. A later commit that changes behaviour only through a file the PR had not touched is not flagged: the developer publishes again when they know the report no longer shows what the code does.
 
 | Change | The report holds |
 |---|---|
@@ -49,26 +57,26 @@ For a UI part the first row holds the two screenshots and the second row the res
 5. Appends one part to `R/artifacts/proof/<owner>__<repo>__<n>/capture.json` (`schemas/proof-capture.schema.json`) with a sha256 of each output and image, and removes the temporary worktree.
 6. **Re-capture replaces.** A later capture with the same `--title` on the same head commit supersedes the earlier one: the old part stays in `capture.json` marked `supersededBy: <new id>` (the record stays honest), and `proof publish` ignores it, so a wrong capture (for example one taken without `--no-behaviour-change` that passes on the base) never blocks publishing once a correct one is taken. Parts with different titles both stay.
 
-Run it once per changed behaviour. `proof publish` then takes the parts for the PR's current head and refuses:
+Run it once per changed behaviour. `proof publish` then takes the parts for the PR's current head and lists as a problem (**Problems never stop the upload**, below):
 
 - a part whose test does not pass on the head, or passes on the base without `--no-behaviour-change` (or fails on the base with it);
 - no capture for the head (capture again after every new commit);
 - a `## Before and after` the developer wrote by hand: a code block or an image in it that does not hash-match a capture record of the head;
 - an image attachment that is not a screenshot captured for the head (videos and traces pass through);
-- an `.html` attachment: an HTML file is never evidence;
+- an `.html` attachment: an HTML file is never evidence (it is left out of the upload);
 - a UI capture whose page text or test output holds one of `proof.demoMarkers` (default `Demo data`, `Sample data`, `Demo mode`, case-insensitive). A UI capture with no page text gets a warning.
 
 **The standard for UI proof** (human approval of the #332 UI proof, 2027-01-01: "this look good, we can update the plugin and org file with this"):
 
 1. **The backend is real.** The UI evidence test drives the app built with every feature on its real data source (`VITE_DATA_SOURCE=api` or the repo's equivalent), never a demo or sample data mode, against the real backend service started locally from its base branch: its real stores (for example MongoDB and Redis) on the task's port plus 1000, and the backend's own local sign-in stand-in (for example its e2e fake OAuth server). Records are seeded through the API, or through the repo's own seed or fixture helpers when the API cannot (the Setup line says which). The committed happy-flow e2e tests run on fixtures, so the real-backend captures use **evidence-only tests** (below).
-2. **Setup line.** The section starts with one `Setup:` line, recorded with `proof capture --setup "<...>"` and rendered by publish: the UI base and head commits with the data-source flag, the backend repo and commit, the stores, how sign-in and seeding worked, and the ports. For example `Setup: UI 9f8e7d6 -> 1a2b3c4 with VITE_DATA_SOURCE=api; org/api at 4d5e6f7 from main, local MongoDB and Redis on 4017/4018, sign-in by its e2e fake OAuth server, records seeded through the API; app on 3017, API on 4016`. `proof publish` refuses a UI report without a Setup line that holds a commit sha.
+2. **Setup line.** The section starts with one `Setup:` line, recorded with `proof capture --setup "<...>"` and rendered by publish: the UI base and head commits with the data-source flag, the backend repo and commit, the stores, how sign-in and seeding worked, and the ports. For example `Setup: UI 9f8e7d6 -> 1a2b3c4 with VITE_DATA_SOURCE=api; org/api at 4d5e6f7 from main, local MongoDB and Redis on 4017/4018, sign-in by its e2e fake OAuth server, records seeded through the API; app on 3017, API on 4016`. `proof publish` lists a UI report without a Setup line that holds a commit sha as a problem.
 3. **Faults.** A state the real service cannot produce on its own, such as one endpoint failing while the others work, may be produced by a browser-side route fault in the evidence test (for Playwright, `page.route`). Record it with `proof capture --fault "<what>"`: the part then says `fault injected in the browser: <what>`, and the report never calls it the backend's behaviour.
 4. **Differences from the mocks.** A UI report has a `## Differences from the mocks` section: a short list of what the real backend did that the fixtures or mocks did not, with an observation you could not confirm marked `(unconfirmed)`, or `- none found`.
 5. **Look at every image.** Open every screenshot before publishing. The demo marker check stays: have the e2e test save the page text next to each screenshot (for Playwright: `fs.writeFileSync('<name>.txt', await page.locator('body').innerText())` beside `page.screenshot({ path: '<name>.png' })`) or assert that no demo banner is shown (proof screenshots once showed a "Demo data: this page shows sample data" banner).
 
 **Evidence-only tests.** Committed e2e tests stay happy flows only; edge cases stay in unit and integration tests. When the change is proven by a scenario that is not a happy flow, write an **evidence-only** test outside the repo (`R/artifacts/proof/<task-id>/evidence-tests/<name>`) and pass `--evidence-test <file> --into <path in the repo>`: capture copies it into both worktrees at that path, runs the command, and removes it from both (with any folder it created). It refuses a path that is tracked in the repo or already exists. The part records the test's source, its sha256 and `evidenceOnly: true`, and the report shows "Evidence-only test (not committed)" with the source in a collapsed `<details>` block. The test is never committed.
 
-**Approval.** The PR approval is the proof approval (human decision, 2027-01-01: "lets consider then pr approved as proof approved, no need of separate process of proof approval"). The reviewer reads the report for the head before approving, and the report must exist for the current head before merge.
+**Approval.** The PR approval is the proof approval (human decision, 2027-01-01: "lets consider then pr approved as proof approved, no need of separate process of proof approval"). The reviewer reads the report before approving, and a report that still holds for the head must exist before merge.
 
 ## The commands (`R/bin/b2a`, or `brief2app`)
 
@@ -83,17 +91,21 @@ proof install
 
 `proof publish` does, in order:
 
-1. Reads the PR from GitHub (`gh pr view`): it must be open; the head sha is GitHub's. With `--repo <worktree>` the checkout must be at that head, and the changed files (`git diff <base>...HEAD`) must be covered by `--type`: a UI file needs `ui`, a file under a `scripts/`, `bin/`, `migrations/`, `ci/` or `tools/` folder needs `script` or `api`, other code needs `api`; only docs, CI files and dependency manifests or lock files (`package.json`, `package-lock.json`, `yarn.lock`, `go.sum` and similar) accept `ci`: a dependency bump proves itself with the scan and test output before and after.
+1. Reads the PR from GitHub (`gh pr view`): it must be open; the head sha is GitHub's. With `--repo <worktree>` the checkout must be at that head, and the changed files (`git diff <base>...HEAD`) should be covered by `--type`: a UI file needs `ui`, a file under a `scripts/`, `bin/`, `migrations/`, `ci/` or `tools/` folder needs `script` or `api`, other code needs `api`; only docs, CI files and dependency manifests or lock files (`package.json`, `package-lock.json`, `yarn.lock`, `go.sum` and similar) accept `ci`: a dependency bump proves itself with the scan and test output before and after.
 2. Fills `{{HEAD_SHA}}`, renders **Before and after** from the head's capture records (above), adds the captured screenshots to the attachments, and validates the report for its types and the attachments (exist, image or video, never HTML, at most 10 MB and 100 MB, at most 50, every referenced image is attached and has alt text, no linked images, no placeholders left, every `###` part has a `Test:` line with a commit and both sides).
-3. Scrubs: authorization headers, cookies, token-like URL parameters and JSON fields, emails (except example and noreply addresses), international phone numbers, internal hosts and private IPs are masked, and the counts are in the result. Secret formats (GitHub, AWS, OpenAI and similar tokens, private keys, JWTs) are never masked silently: the publish is refused. An SVG attachment is text and gets the same check. Screenshots are pixels and cannot be scrubbed: the e2e test runs on test or fixture data.
-4. Publishes with `gh pr-artifact publish <PR URL> --name verification-report --body-file <scrubbed copy> --commit <head sha> --attach ...` (installing the extension with `gh extension install github/gh-pr-artifact` once if it is missing), reads the artifact list back, and refuses a result that does not show the head.
+3. Scrubs: authorization headers, cookies, token-like URL parameters and JSON fields, emails (except example and noreply addresses), international phone numbers, internal hosts and private IPs are masked, and the counts are in the result. Secret formats (GitHub, AWS, OpenAI and similar tokens, private keys, JWTs) are never masked silently: the publish is refused. An SVG attachment is text: one that holds tokens or personal data is refused too. Screenshots are pixels and cannot be scrubbed: the e2e test runs on test or fixture data.
+4. Publishes with `gh pr-artifact publish <PR URL> --name verification-report --body-file <scrubbed copy> --commit <head sha> --attach ...` (installing the extension with `gh extension install github/gh-pr-artifact` once if it is missing), reads the artifact list back, and fails on a result that does not show the head.
 5. Records the result in `R/artifacts/proof-records.json` and mirrors `proof` into the PR's `pr-tracker.json` entry.
 
-`proof check` is read-only and for watchers: it prints `{ pr, head, status, state, reason }` (`state`: `ok`, `route`, `wait`, `off`) and exits 0, 4 (missing or stale, the developer publishes) or 5 (the list could not be read, or artifacts are unavailable and `whenUnavailable` is `block`). Without a PR it checks every open PR of the run.
+**Problems never stop the upload** (human decision, 2027-01-02: "proof should always be uploaded"). A validation problem (a `--type` that leaves out a needed one, a test that passes on the base, a missing section, no capture for the head, a checkout that is not at the head) is listed, one line each, in a **Proof problems** section near the top of the uploaded report, in the result's `problems` array and in `proof-records.json`; the result's `status` is `uploaded_with_problems` (a clean publish keeps `created`, `updated`, `restored` or `skipped`, has `problems: []` and no such section). An attachment that cannot be evidence or cannot be uploaded (missing, HTML, another file type, over the size or count limit) is left out and listed, and an image the upload does not carry shows as `image not uploaded`. `proof check` and the digest treat such a report as **present but not clean** (`state: ok`, `clean: false`, `problems`): it is not routed back by itself, and the human decides, because the PR approval is the proof approval. They read the problems from the run's `proof-records.json`, so a check from another run sees only that the report is there.
+
+**What is still refused** (nothing is uploaded): secret-looking values left after scrubbing, an SVG that holds tokens or personal data, and what leaves nothing to publish to (a bad PR key or `--type`, a PR that is not open, no readable report file).
+
+`proof check` is read-only and for watchers: it prints `{ pr, head, status, state, reason }`, plus `headSha` and `commitsSince` when the report of an earlier head is still valid, (`state`: `ok`, `route`, `wait`, `off`) and exits 0, 4 (missing or stale, the developer publishes) or 5 (the list could not be read, or artifacts are unavailable and `whenUnavailable` is `block`). Without a PR it checks every open PR of the run.
 
 ## Enforcement
 
-- `watch-prs` and `pr-digest` read `gh pr-artifact list <n> --commit all --json number,name,commitOid,updatedAt` for each open PR (one call per poll until the head has a report) and give the PR an item of kind `proof`: `proof-missing` (no report), `proof-stale` (the report is for an older head) or `proof-comment` (artifacts unavailable, see below). A `proof` item is `ROUTE` to the developer once the checks have reported, and a PR with one is never `MERGE`. The `MERGE` evidence lists `proof: verification-report for <head>`.
+- `watch-prs` and `pr-digest` read `gh pr-artifact list <n> --commit all --json number,name,commitOid,updatedAt` for each open PR (one call per poll, plus a compare when the report is for an earlier head, until the head has a valid report) and give the PR an item of kind `proof`: `proof-missing` (no report), `proof-stale` (the report is for an older head and a proven file changed since, see above) or `proof-comment` (artifacts unavailable, see below). A `proof` item is `ROUTE` to the developer once the checks have reported, and a PR with one is never `MERGE`. The `MERGE` evidence lists `proof: verification-report for <head>`, or for the earlier head with `still valid at <head>`.
 - A list that cannot be read (network, rate limit) is `WAIT` ("proof: could not be read"), never `ROUTE` and never `MERGE`.
 - The merge rules in `skills/build/reference/phases.md` and the delivery manager's **Mergeable now** list require the proof line.
 - Runs that started before proof existed have no `proof` key in their frozen effective config: `proof.required` is off for them. `proof enable <run-id>` records `proof: { required: true }` in that run's effective config, with its provenance, when the human wants proof there too. It never turns anything off, and a run that already has a `proof` key is left as it is.
@@ -110,14 +122,15 @@ When artifacts cannot be used (the preview is off for the account, or the extens
 
 ## Limits
 
-- The digest checks that a report exists for the head, not what is in it; `proof publish` checks the content before it publishes, and the reviewer reads it before approving the PR. Anyone with write access can publish an artifact with that name by hand, and `capture.json` is a local file: the hashes stop a hand-typed or edited log in a `proof publish` run, not a person who edits the record itself.
-- A report is bound to one head: after merging the default branch into the PR, publish again (the screenshots upload again).
+- The digest checks that a report exists for the head, not what is in it; `proof publish` checks the content and lists what it finds, and the reviewer reads it before approving the PR.
+- With `merge.requireApprovalOnHead` off, an approval given before a report was uploaded with problems still merges; the `MERGE` evidence says `not clean`. Anyone with write access can publish an artifact with that name by hand, and `capture.json` is a local file: the hashes stop a hand-typed or edited log in a `proof publish` run, not a person who edits the record itself.
+- Carrying a report to a later head is by file name (see **A report stays valid across later commits**), and needs the run's `proof-records.json`.
 - Personal data in a screenshot is not detected. The e2e test runs on test or fixture data only.
 - Only the last lines of each side's output are kept (`--lines`); a long log shows its tail.
 
 ## Which type a change needs
 
-`classifyFiles(files, { role, evalPaths })` (`lib/core/proof/proof-report.mjs`) decides, and `proof publish` refuses a `--type` that leaves out a needed one. The **repo role** of the project profile comes first (ADR-040): `system-map.json` `repos[].role` is one of `api`, `ui`, `worker`, `library`, `client`, `infra`, `docs`, `other` (older free text such as "generated client" or "web app" is mapped to one; "mixed" or text that names both a UI and an API leaves the choice to path rules).
+`classifyFiles(files, { role, evalPaths })` (`lib/core/proof/proof-report.mjs`) decides, and `proof publish` lists a `--type` that leaves out a needed one as a problem. The **repo role** of the project profile comes first (ADR-040): `system-map.json` `repos[].role` is one of `api`, `ui`, `worker`, `library`, `client`, `infra`, `docs`, `other` (older free text such as "generated client" or "web app" is mapped to one; "mixed" or text that names both a UI and an API leaves the choice to path rules).
 
 - **`ui` repo:** every code file is UI code, so queries, mocks, hooks and integration e2e need `ui` proof, not `api` and `script` proof. Test files and `scripts/`, `bin/`, `migrations/`, `ci/`, `tools/` files stay `script`. The same role makes `review-scope` set `uiChanged` for the UX review.
 - **`api`, mixed or no profile:** path rules as before (a page, component or style file is `ui`; other code `api`; tests and script folders `script`).
