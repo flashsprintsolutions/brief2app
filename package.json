@@ -1,6 +1,6 @@
 {
   "name": "brief2app",
-  "version": "0.43.1",
+  "version": "0.43.2",
   "private": true,
   "description": "Claude Code and opencode plugin: brief -> researched requirements -> approved phased plan -> built, reviewed, released app.",
   "type": "module",

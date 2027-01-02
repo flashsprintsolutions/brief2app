@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.2](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.43.1...brief2app--v0.43.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **proof:** always upload proof and keep it valid after small fixes ([#157](https://github.com/flashsprintsolutions/brief2app/issues/157)) ([e5a48ee](https://github.com/flashsprintsolutions/brief2app/commit/e5a48eeb83ba635aa89d4285cea5fb7883c607ad))
+
 ## [0.43.1](https://github.com/flashsprintsolutions/brief2app/compare/brief2app--v0.43.0...brief2app--v0.43.1) (2027-01-02)
 
 
