@@ -78,12 +78,38 @@ Run it once per changed behaviour. `proof publish` then takes the parts for the 
 
 **Approval.** The PR approval is the proof approval (human decision, 2027-01-01: "lets consider then pr approved as proof approved, no need of separate process of proof approval"). The reviewer reads the report before approving, and a report that still holds for the head must exist before merge.
 
+## Every log says what it shows
+
+Human request, 2027-01-02: "when adding logs as proof it also explain the flow in the log like these log are for this action and this is for this action, etc". A reader follows the flow from the report alone: each log is under the action it shows, with what to see and the line or status that proves it.
+
+**Captured logs.** After each capture, `proof label <run-id> <owner/repo#n> --part <id> --steps <file.json>` (the `id` is in the capture's output) records the steps that log shows, in flow order:
+
+```json
+[
+  { "action": "an Admin opens the audit log: GET /admin/audit", "expect": "500 on main (the response validator rejects system:auto-advance), 200 with 3 rows on the head",
+    "before": "expected 200, got 500", "after": "returns 3 audit rows" }
+]
+```
+
+`before` and `after` are text of the line that proves the step in that side's captured output. The report prints the matching lines from the output with their line numbers, never the developer's text; without them the exit status is the proof. A later capture with the same `--title` keeps the steps. The steps are the `steps` of the part in `capture.json`.
+
+**Logs written into the report** (**Run transcript**, **Output**, eval logs and any other code block outside **Commands run** and **Before and after**) carry three lines directly above each block, and the `Proof:` text must be in the block:
+
+```
+Step: the backfill script runs in dry-run
+Expect: 3 rows would change, nothing is written
+Proof: `would update 3 rows`
+```
+
+`proof publish` puts a **Flow** section at the top listing every step in order with the log that shows it, and renders a `#### Step <n>` section above each captured log, before and after side by side. A log without an explanation, or with a proving line it does not hold, is still uploaded: Flow marks it **not explained** and it is listed under **Proof problems**.
+
 ## The commands (`R/bin/b2a`, or `brief2app`)
 
 ```
 proof template --type ui,api,script,ci
 proof enable <run-id>
 proof capture <run-id> <owner/repo#n> --test "<command>" --worktree <worktree> [--base <ref>] [--screenshots <dir>] [--title "<part>"] [--evidence-test <file> --into <path>] [--no-behaviour-change] [--setup "<ui setup>"] [--fault "<browser-side fault>"]
+proof label <run-id> <owner/repo#n> --part <id> --steps <file.json>
 proof publish <run-id> <owner/repo#n> --report <report.md> --type <types> --attach <file> --attach <file> --repo <worktree>
 proof check <run-id> [<owner/repo#n>] [--head <sha>]
 proof install
