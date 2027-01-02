@@ -28,20 +28,23 @@ A change that touches several kinds declares several types (`--type ui,api`). Ev
 
 Human rules, 2027-01-01: "in the uploaded artifact it should have comparison what was before the change and what is now after the changes"; "ideally proof should be uploaded by logs of a test case which was failing and now passing for backend codes, and for ui it can be test screen shot of the scenario being replicated"; "no proof uploaded should be based on dummy html file or logs which are just created to confirm how it is expected to be".
 
-Every report has a `## Before and after` section with one `###` part per changed behaviour. **`proof publish` writes the section from `proof capture` records**; the developer never types a log or draws a screenshot there (the template holds only a comment that shows the shape). Each part is a `Test:` line and one side-by-side table (human review, 2027-01-01):
+Every report has a `## Before and after` section with one `###` part per changed behaviour. **`proof publish` writes the section from `proof capture` records**; the developer never types a log or draws a screenshot there (the template holds only a comment that shows the shape). Each part is a `Test:` line, the screenshots side by side (human review, 2027-01-01), and the two outputs, Before above After:
 
 ```
 ### POST /orders keeps the note
 
 Test: `npx jest test/orders.e2e.test.ts -t "keeps the note"` at 1a2b3c4 (base 9f8e7d6)
 
-| Before (main 9f8e7d6) | After (head 1a2b3c4) |
-| --- | --- |
-| <pre>FAIL ... expected 201, received 400</pre> | <pre>PASS ... keeps the note</pre> |
-| exit 1, 2.0 s | exit 0, 1.8 s |
+Before (main 9f8e7d6), exit 1, 2.0 s:
+
+<pre>FAIL ... expected 201, received 400</pre>
+
+After (head 1a2b3c4), exit 0, 1.8 s:
+
+<pre>PASS ... keeps the note</pre>
 ```
 
-For a UI part the first row holds the two screenshots and the second row the results with each side's output.
+**Nothing scrolls the page sideways** (human request, 2027-01-02). Screenshots are one table of two half-width columns, one row per Before and After pair, each image linking to its full size; the images stay Markdown because `gh pr-artifact` only rewrites Markdown references to attachments. Logs are stacked outside tables: a code block does not wrap, so in a table cell one long line widens the whole table.
 
 | Change | Each part holds |
 |---|---|
@@ -101,7 +104,7 @@ Expect: 3 rows would change, nothing is written
 Proof: `would update 3 rows`
 ```
 
-`proof publish` puts a **Flow** section at the top listing every step in order with the log that shows it, and renders a `#### Step <n>` section above each captured log, before and after side by side. A log without an explanation, or with a proving line it does not hold, is still uploaded: Flow marks it **not explained** and it is listed under **Proof problems**.
+`proof publish` puts a **Flow** section at the top listing every step in order with the log that shows it, and renders a `#### Step <n>` section above each captured log, with the proving lines before and after. A log without an explanation, or with a proving line it does not hold, is still uploaded: Flow marks it **not explained** and it is listed under **Proof problems**.
 
 ## The commands (`R/bin/b2a`, or `brief2app`)
 
