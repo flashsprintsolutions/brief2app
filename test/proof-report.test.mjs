@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { proofConfig } from '../lib/core/proof/proof.mjs';
 import {
-  HEAD_PLACEHOLDER, beforeAfterParts, classifyFiles, missingTypes, reportTemplate, parseReport, imageRefs, replaceImages, validateReport, validateAttachments, scrubText,
+  HEAD_PLACEHOLDER, beforeAfterParts, classifyFiles, missingTypes, reportTemplate, reportLogs, parseReport, imageRefs, replaceImages, validateReport, validateAttachments, scrubText,
 } from '../lib/core/proof/proof-report.mjs';
 
 const HEAD = 'a'.repeat(40);
@@ -209,8 +209,20 @@ test('the template of every type: placeholders to fill, and a Before and after t
   assert.doesNotMatch(script, /## Tests|## Output/);
   const filled = `${script.split(HEAD_PLACEHOLDER).join(HEAD).replace('`<command>`: <what it checked>', '`node scripts/x.mjs`: the run')
     .replace('Passed: <n>', 'Passed: 1').replace('Failed: <n>', 'Failed: 0').replace('$ <command>\n<command output>', '$ node scripts/x.mjs\ndone: 3 rows')
+    .replace('Step: <action>\nExpect: <what to see>\nProof: `<line of the output>`', 'Step: the script runs\nExpect: 3 rows\nProof: `done: 3 rows`')
     .replace(/## Before and after[\s\S]*$/, '')}${SCRIPT.slice(SCRIPT.indexOf('## Before and after'))}`;
   assert.deepEqual(ok(filled, ['script']).errors, []);
+});
+
+test('reportLogs: every fenced log outside Commands run and Before and after needs Step, Expect and a Proof line it holds', () => {
+  const log = (labels) => `${labels}\n\n\`\`\`\n$ node x.mjs\ndone: 3 rows\n\`\`\`\n`;
+  const full = 'Step: the script runs\n**Expect:** 3 rows\nProof: `done: 3 rows`';
+  const logs = reportLogs(`## Commands run\n\n\`\`\`\nnode x.mjs\n\`\`\`\n\n## Run transcript\n\n<!-- note -->\n${log(full)}\n${log('Step: again\nExpect: x')}\n${log(full.replace('done: 3', 'done: 4'))}\n${log(`${full}\nsome prose`)}\n## Before and after\n\n\`\`\`\nraw\n\`\`\`\n`);
+  assert.deepEqual(logs[0], { where: '"Run transcript"', action: 'the script runs', expect: '3 rows' });
+  assert.match(logs[1].problem, /log 2 under "Run transcript" has no "Step:", "Expect:" and "Proof:" lines/);
+  assert.match(logs[2].problem, /the "Proof:" line "done: 4 rows" is not in it/);
+  assert.match(logs[3].problem, /has no "Step:"/, 'the labels sit directly above their block');
+  assert.equal(logs.length, 4);
 });
 
 test('the head, change type and data lines are checked', () => {

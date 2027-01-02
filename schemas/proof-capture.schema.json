@@ -47,6 +47,11 @@
         "evidenceOnly": { "const": true, "description": "The test was an evidence-only file copied in for the run and removed after: never committed." },
         "evidenceTest": { "type": "object", "required": ["path", "source", "sha256"], "additionalProperties": false, "properties": {
           "path": { "type": "string" }, "source": { "type": "string" }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } },
+        "steps": { "type": "array", "minItems": 1, "description": "The actions this part's log shows, in flow order (proof label). A part without steps is reported as not explained.", "items": { "type": "object", "required": ["action", "expect"], "additionalProperties": false, "properties": {
+          "action": { "type": "string", "minLength": 1, "description": "The action or flow step, for example 'an Admin opens the audit log: GET /admin/audit'." },
+          "expect": { "type": "string", "minLength": 1, "description": "What the reader should see, on the base and on the head." },
+          "before": { "type": "string", "minLength": 1, "description": "Text of the line in the base output that proves the step; without it the exit status does." },
+          "after": { "type": "string", "minLength": 1, "description": "Text of the line in the head output that proves the step; without it the exit status does." } } } },
         "base": { "$ref": "#/$defs/side" },
         "head": { "$ref": "#/$defs/side" }
       }

@@ -44,12 +44,12 @@ ${extra}
 `;
 
 /** One capture part for the head: the test fails on the base and passes on the head; with `shots`, each side has a screenshot. */
-function capturePart(dir, { id = 1, title = 'Orders, empty', shots = true, baseExit = 1, headExit = 0, head = HEAD, noBehaviourChange = false, baseOut = 'FAIL orders.spec.ts\n  x shows the empty state', headOut = 'PASS orders.spec.ts\n  v shows the empty state' } = {}) {
+function capturePart(dir, { id = 1, title = 'Orders, empty', shots = true, baseExit = 1, headExit = 0, head = HEAD, noBehaviourChange = false, steps = [{ action: 'a user opens the orders page', expect: 'the empty state' }], baseOut = 'FAIL orders.spec.ts\n  x shows the empty state', headOut = 'PASS orders.spec.ts\n  v shows the empty state' } = {}) {
   fs.mkdirSync(path.join(dir, 'capture'), { recursive: true });
   const img = (name, bytes) => { fs.writeFileSync(path.join(dir, 'capture', name), bytes); return [{ file: `capture/${name}`, sha256: sha256(bytes) }]; };
   const side = (sha, exit, output, images) => ({ sha, exit, timedOut: false, durationMs: 1200, output, outputSha256: sha256(output), images });
   return {
-    id, title, test: 'npx playwright test orders.spec.ts', createdAt: '2026-12-31T09:00:00.000Z', deps: 'linked', noBehaviourChange,
+    id, title, ...(steps ? { steps } : {}), test: 'npx playwright test orders.spec.ts', createdAt: '2026-12-31T09:00:00.000Z', deps: 'linked', noBehaviourChange,
     ...(shots ? { setup: 'UI ccccccc -> aaaaaaa with VITE_DATA_SOURCE=api; o/api at 4d5e6f7 from main, local MongoDB on 4017, sign-in by its fake OAuth server, orders seeded through the API; app on 3017' } : {}),
     base: { ref: 'origin/main', ...side('c'.repeat(40), baseExit, baseOut, shots ? img(`${id}-before-1.png`, 'png-before') : []) },
     head: side(head, headExit, headOut, shots ? img(`${id}-after-1.png`, 'png') : []),
@@ -192,6 +192,24 @@ test('publish: no capture for the head still uploads the report, which says so',
   assert.match(s.w.bodies[0], /- no proof capture for the head aaaaaaa/);
 });
 
+test('publish: the Flow section lists the steps of every log first; a log without an explanation is uploaded and marked', async (t) => {
+  const s = setup(t, { capture: [{ steps: [{ action: 'an Admin opens orders: GET /orders', expect: 'the empty state', before: 'x shows', after: 'v shows' }] }, { title: 'orders filter', steps: null }] });
+  fs.writeFileSync(s.report, REPORT('Step: the seed script runs\nExpect: 3 rows written\nProof: `wrote 3 rows`\n\n```\nwrote 3 rows\n```\n\n```\nunlabelled output\n```\n'));
+  const r = await publishProof(s.base);
+  assert.equal(r.status, 'uploaded_with_problems');
+  assert.deepEqual(r.problems.map((x) => x.slice(0, 40)), ['not explained: capture 2 ("orders filter', 'not explained: the log 2 under "Screensh']);
+  const body = s.w.bodies[0];
+  assert.ok(body.indexOf('## Proof problems') < body.indexOf('## Flow') && body.indexOf('## Flow') < body.indexOf('## Commands run'));
+  assert.deepEqual(body.slice(body.indexOf('## Flow'), body.indexOf('## Commands run')).split('\n').filter((l) => /^\d/.test(l)), [
+    '1. an Admin opens orders: GET /orders. Expect: the empty state. Log: "Orders, empty" under "Before and after"',
+    '2. **not explained**: a log in "orders filter" under "Before and after"',
+    '3. the seed script runs. Expect: 3 rows written. Log: "Screenshots"',
+    '4. **not explained**: a log in "Screenshots"',
+  ]);
+  assert.match(body, /#### Step 1: an Admin opens orders: GET \/orders\n\nExpect: the empty state\n\n\| Before \(main ccccccc\) \| After \(head aaaaaaa\) \|\n\| --- \| --- \|\n\| <pre>line 2: {3}x shows the empty state<\/pre> \| <pre>line 2: {3}v shows the empty state<\/pre> \|\n\nFull log:/);
+  assert.match(body, /### orders filter\n[\s\S]*\*\*Not explained:\*\* no step says which action this log shows\./);
+});
+
 test('publish: secret-looking values and an SVG with tokens are refused and nothing is uploaded', async (t) => {
   const s = setup(t);
   fs.writeFileSync(s.report, REPORT(`\nleaked ${FAKE_TOKEN}\n`));
@@ -226,6 +244,10 @@ Passed: 4
 Failed: 0
 
 ## Run transcript
+
+Step: the index script runs in dry-run
+Expect: all its tests pass
+Proof: \`Tests: 4 passed\`
 
 \`\`\`
 $ npx jest scripts/db
@@ -418,6 +440,20 @@ test('CLI: proof template prints the skeleton and usage errors exit 64', (t) => 
   assert.doesNotMatch(r.stdout, /## Screenshots|## Flow proof/);
   assert.match(cli(root, ['proof', 'template', '--type', 'script']).stdout, /Change type: script[\s\S]*## Run transcript/);
   for (const bad of [['template'], ['template', '--type', 'ux'], ['nope'], []]) assert.equal(cli(root, ['proof', ...bad]).code, 64, bad.join(' '));
+});
+
+test('CLI: proof label writes the steps into the capture and reports a proving line the log does not hold', (t) => {
+  const w = cliWorld(t);
+  const dir = writeCapture(w.dir, [{ steps: null }]);
+  const file = path.join(w.root, 'steps.json');
+  writeJson(file, [{ action: 'a user opens orders', expect: 'the list', after: 'no such line' }]);
+  const r = cli(w.root, ['proof', 'label', w.runId, KEY, '--part', '1', '--steps', file]);
+  assert.deepEqual([r.code, r.json.steps, r.json.problems], [0, 1, ['not explained: capture 1 ("Orders, empty"), step "a user opens orders": the after line "no such line" is not in the after log']]);
+  assert.equal(readJsonIfExists(path.join(dir, 'capture.json')).parts[0].steps[0].action, 'a user opens orders');
+  writeJson(file, [{ action: 'a user opens orders' }]);
+  assert.equal(cli(w.root, ['proof', 'label', w.runId, KEY, '--part', '1', '--steps', file]).code, 1, 'expect is required');
+  assert.equal(cli(w.root, ['proof', 'label', w.runId, KEY, '--part', '9', '--steps', file]).code, 1);
+  assert.equal(cli(w.root, ['proof', 'label', w.runId, KEY, '--steps', file]).code, 64);
 });
 
 test('CLI: proof check reads the artifact list and exits 4 when the head has none, 0 when it has', (t) => {

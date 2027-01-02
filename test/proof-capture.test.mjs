@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { readJsonIfExists, sha256, sha256File } from '../lib/util/fsutil.mjs';
 import { validate } from '../lib/util/validate.mjs';
-import { applyCapture, captureProof, cellText, partProblems, renderBeforeAfter, runTest } from '../lib/core/proof/proof-capture.mjs';
+import { applyCapture, captureProof, cellText, labelPart, partProblems, renderBeforeAfter, runTest } from '../lib/core/proof/proof-capture.mjs';
 import { validateReport } from '../lib/core/proof/proof-report.mjs';
 import { proofConfig } from '../lib/core/proof/proof.mjs';
 
@@ -63,7 +63,7 @@ test('capture: the test fails on the base worktree and passes on the head; outpu
   assert.deepEqual([part.setup, part.fault], ['UI base -> head with VITE_DATA_SOURCE=api; o/api at 4d5e6f7 from main, local MongoDB on 4017, seeded through the API', 'GET /value answers 500']);
   assert.match(md, /^## Before and after\n\nSetup: UI base -> head with VITE_DATA_SOURCE=api; o\/api at 4d5e6f7/);
   assert.match(md, /fault injected in the browser: GET \/value answers 500 \(produced by the evidence test, not the backend's behaviour\)/);
-  assert.match(md, /### value shows new\n\nTest: `sh check\.sh; .*` at [0-9a-f]{7} \(base [0-9a-f]{7}\)\n\nfault injected in the browser: [^\n]*\n\n\| Before \([0-9a-f]{40} [0-9a-f]{7}\) \| After \(head [0-9a-f]{7}\) \|\n\| --- \| --- \|\n\| !\[Before: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-before-1\.png\) \| !\[After: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-after-1\.png\) \|\n\| exit 1, \d+\.\d s<br><pre>FAIL value is old<\/pre> \| exit 0, \d+\.\d s<br><pre>PASS value is new<\/pre> \|/);
+  assert.match(md, /### value shows new\n\nTest: `sh check\.sh; .*` at [0-9a-f]{7} \(base [0-9a-f]{7}\)\n\nfault injected in the browser: [^\n]*\n\n\*\*Not explained:\*\* [^\n]*\n\n\| Before \([0-9a-f]{40} [0-9a-f]{7}\) \| After \(head [0-9a-f]{7}\) \|\n\| --- \| --- \|\n\| !\[Before: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-before-1\.png\) \| !\[After: value shows new \(1\)\]\(\.\.\/o__api__7\/capture\/1-after-1\.png\) \|\n\| exit 1, \d+\.\d s<br><pre>FAIL value is old<\/pre> \| exit 0, \d+\.\d s<br><pre>PASS value is new<\/pre> \|/);
   assert.deepEqual(validateReport(`# Verification report\n\nHead SHA: ${r.head}\nChange type: ui\nData: test\n\n## Commands run\n\n- \`sh check.sh\`: value\n\n## Results\n\nPassed: 1\nFailed: 0\n\n## Differences from the mocks\n\n- none found\n\n${md}`, { types: ['ui'], head: r.head, cfg: proofConfig({}), reportDir: path.join(r.runDir, 'artifacts', 'proof', 'task-1'), attachments: [...part.base.images, ...part.head.images].map((i) => path.join(dir, i.file)) }).errors, [], 'the rendered table passes validateReport');
 });
 
@@ -147,7 +147,17 @@ test('capture: a later capture with the same title on the same head supersedes t
   const record = readJsonIfExists(file);
   assert.deepEqual(record.parts.map((x) => [x.id, x.title, x.supersededBy ?? null]), [[1, 'value', 3], [2, 'other', null], [3, 'value', null]]);
   assert.deepEqual(validate('proof-capture.schema.json', record).errors, []);
-  const { text, errors } = applyCapture({ text: '## Before and after\n', head: r.head, runDir: r.runDir, p: { key: KEY, owner: 'o', name: 'api', number: 7 }, reportDir: path.dirname(file) });
-  assert.deepEqual(errors, []);
-  assert.deepEqual(text.match(/^### .*$/gm), ['### other', '### value']);
+  const apply = () => applyCapture({ text: '## Before and after\n', head: r.head, runDir: r.runDir, p: { key: KEY, owner: 'o', name: 'api', number: 7 }, reportDir: path.dirname(file) });
+  assert.deepEqual(apply().errors.map((e) => e.slice(0, 31)), ['not explained: capture 3 ("valu', 'not explained: capture 2 ("othe']);
+  assert.deepEqual(apply().text.match(/^### .*$/gm), ['### value', '### other'], 'a re-capture keeps the place of the first capture with its title');
+  const labelled = labelPart({ runDir: r.runDir, key: KEY, part: 3, steps: [{ action: 'read the <value>', expect: 'new', before: 'FAIL value is old', after: 'PASS' }, { action: 'exit', expect: 'success' }] });
+  assert.deepEqual(labelled, { part: 3, steps: 2, problems: [] });
+  labelPart({ runDir: r.runDir, key: KEY, part: 2, steps: [{ action: 'read it again', expect: 'new' }] });
+  assert.deepEqual(apply().errors, []);
+  assert.match(apply().text, /#### Step 1: read the &lt;value>\n\nExpect: new\n\n\| Before [^\n]*\n\| --- \| --- \|\n\| <pre>line 1: FAIL value is old<\/pre> \| <pre>line 1: PASS value is new<\/pre> \|\n\n#### Step 2: exit\n\nExpect: success\n\nProven by the status: exit 1 on [0-9a-f]{40}, exit 0 on the head\n\nFull log:[\s\S]*#### Step 3: read it again/);
+  assert.deepEqual(apply().flow.map((s) => s.action), ['read the <value>', 'exit', 'read it again']);
+  const again = await cap('value');
+  assert.equal(again.steps.length, 2, 'a re-capture with the same title keeps the labels');
+  assert.throws(() => labelPart({ runDir: r.runDir, key: KEY, part: 99, steps: [] }), /no capture 99/);
+  assert.throws(() => labelPart({ runDir: r.runDir, key: KEY, part: 3, steps: [] }), /proof capture/);
 });
